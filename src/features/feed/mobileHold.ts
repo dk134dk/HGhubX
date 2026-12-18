@@ -1,6 +1,11 @@
 export const HOLD_DELAY_MS = 280;
 export const DOUBLE_TAP_MS = 230;
 export const TAP_JUMP_SECS = 10;
+/** Quick horizontal swipe released before LONG_SCRUB_DELAY_MS jumps a fixed step. */
+export const QUICK_SCRUB_JUMP_SECS = 20;
+/** Holding a horizontal scrub this long switches it to the linear drag mapping. */
+export const LONG_SCRUB_DELAY_MS = 1500;
+export const SCRUB_DEADZONE_PX = 14;
 export const HOLD_SPEED_STEPS = [1.5, 2, 2.5, 3] as const;
 const HOLD_SPEED_NOTCH_PX = 28;
 const SPEED_REVERSAL_SLOP_PX = 6;
@@ -50,6 +55,23 @@ export function getGestureZone(x: number, width: number): GestureZone {
 export function clampGestureSeek(time: number, duration: number) {
   // The player treats the last 0.3s as an ended fallback; side taps must not directly trigger it.
   return Math.max(0, Math.min(duration - 0.4, time));
+}
+
+/**
+ * Horizontal scrub target. A quick swipe jumps a fixed QUICK_SCRUB_JUMP_SECS in
+ * the swipe direction (returning inside the deadzone previews the start point,
+ * so releasing there cancels); once the scrub has been held past
+ * LONG_SCRUB_DELAY_MS it maps displacement linearly over the full duration.
+ */
+export function resolveGestureScrubTarget({ base, dx, width, duration, longScrub }: {
+  base: number; dx: number; width: number; duration: number; longScrub: boolean;
+}): number {
+  if (longScrub) {
+    const span = width > 0 ? width : 1;
+    return Math.max(0, Math.min(duration, base + (dx / span) * duration));
+  }
+  if (Math.abs(dx) <= SCRUB_DEADZONE_PX) return clampGestureSeek(base, duration);
+  return clampGestureSeek(base + Math.sign(dx) * QUICK_SCRUB_JUMP_SECS, duration);
 }
 
 export function initialHoldSpeedStep(baseRate: number): number {
