@@ -8,6 +8,11 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { triggerHaptic } from "../../shared/lib/haptics";
+import {
+  getNativeScreenBrightness,
+  hasNativeScreenBrightness,
+  setNativeScreenBrightness,
+} from "../../shared/lib/screenBrightness";
 
 export const MIN_BRIGHTNESS = 0.2;
 export const MAX_BRIGHTNESS = 1.0;
@@ -86,19 +91,27 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-function readInitialBrightness(): number {
-  if (typeof sessionStorage === "undefined") return MAX_BRIGHTNESS;
+function readInitialBrightness(): { value: number; adjusted: boolean } {
+  if (typeof sessionStorage === "undefined") return { value: MAX_BRIGHTNESS, adjusted: false };
   try {
     const raw = sessionStorage.getItem(SESSION_BRIGHTNESS_KEY);
-    if (!raw) return MAX_BRIGHTNESS;
+    if (!raw) return { value: MAX_BRIGHTNESS, adjusted: false };
     const parsed = Number(raw);
-    return Number.isFinite(parsed) ? clamp(parsed, MIN_BRIGHTNESS, MAX_BRIGHTNESS) : MAX_BRIGHTNESS;
+    return Number.isFinite(parsed)
+      ? { value: clamp(parsed, MIN_BRIGHTNESS, MAX_BRIGHTNESS), adjusted: true }
+      : { value: MAX_BRIGHTNESS, adjusted: false };
   } catch {
-    return MAX_BRIGHTNESS;
+    return { value: MAX_BRIGHTNESS, adjusted: false };
   }
 }
 
-let sessionBrightness = readInitialBrightness();
+const initialBrightness = readInitialBrightness();
+let sessionBrightness = initialBrightness.value;
+/**
+ * 是否已由用户调过亮度。未调过时默认值 1.0 的语义是「跟随系统」，
+ * 不能直接当绝对亮度应用到原生窗口，否则首次进全屏会瞬间拉满。
+ */
+let sessionBrightnessAdjusted = initialBrightness.adjusted;
 const brightnessListeners = new Set<() => void>();
 
 function subscribeBrightness(listener: () => void): () => void {
@@ -111,6 +124,7 @@ function getBrightnessSnapshot(): number {
 }
 
 export function setSessionBrightness(next: number): void {
+  sessionBrightnessAdjusted = true;
   const clamped = clamp(next, MIN_BRIGHTNESS, MAX_BRIGHTNESS);
   if (Math.abs(clamped - sessionBrightness) < 0.0005) return;
   sessionBrightness = clamped;
@@ -119,6 +133,14 @@ export function setSessionBrightness(next: number): void {
   } catch {
     /* sessionStorage can be unavailable */
   }
+  brightnessListeners.forEach((fn) => fn());
+}
+
+/** 首次手势以系统亮度播种起点，不标记为已调整、不写 sessionStorage。 */
+function seedSessionBrightness(next: number): void {
+  const clamped = clamp(next, MIN_BRIGHTNESS, MAX_BRIGHTNESS);
+  if (Math.abs(clamped - sessionBrightness) < 0.0005) return;
+  sessionBrightness = clamped;
   brightnessListeners.forEach((fn) => fn());
 }
 
@@ -156,6 +178,11 @@ export type TouchGestureHandlers = {
 
 export type UseLandscapeGesturesOptions = {
   enabled: boolean;
+  /**
+   * 原生窗口亮度覆盖是否应生效（移动端横屏全屏中）。与 enabled 分开：
+   * 开面板/锁屏/长按调速时手势禁用，但亮度覆盖不能闪回系统值。
+   */
+  brightnessOverrideActive?: boolean;
   rotated: boolean;
   isDesktop: boolean;
   volume: number;
@@ -188,6 +215,7 @@ type GestureSession = {
 
 export function useLandscapeGestures({
   enabled,
+  brightnessOverrideActive = false,
   rotated,
   isDesktop,
   volume,
@@ -227,6 +255,7 @@ export function useLandscapeGestures({
 
   const latestRef = useRef({
     enabled,
+    brightnessOverrideActive,
     rotated,
     effectiveVolume,
     muted,
@@ -238,6 +267,7 @@ export function useLandscapeGestures({
   });
   latestRef.current = {
     enabled,
+    brightnessOverrideActive,
     rotated,
     effectiveVolume,
     muted,
@@ -287,6 +317,47 @@ export function useLandscapeGestures({
       activePointersRef.current.clear();
     }
   }, [enabled, abortSession]);
+
+  // Android 原生窗口亮度：仅在横屏全屏且用户已调过亮度时应用绝对值
+  // （可高于系统亮度），其余时机恢复跟随系统。appliedRef 保证未应用过的
+  // Feed 实例不会误发恢复、覆盖活跃实例的亮度。
+  const nativeBrightness = hasNativeScreenBrightness();
+  const brightnessAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!nativeBrightness) return;
+    const shouldApply = brightnessOverrideActive && sessionBrightnessAdjusted && !document.hidden;
+    if (shouldApply) {
+      setNativeScreenBrightness(brightness);
+      brightnessAppliedRef.current = true;
+    } else if (brightnessAppliedRef.current) {
+      setNativeScreenBrightness(-1);
+      brightnessAppliedRef.current = false;
+    }
+  }, [brightness, brightnessOverrideActive, nativeBrightness]);
+
+  useEffect(() => {
+    if (!nativeBrightness) return;
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (brightnessAppliedRef.current) {
+          setNativeScreenBrightness(-1);
+          brightnessAppliedRef.current = false;
+        }
+      } else if (latestRef.current.brightnessOverrideActive && sessionBrightnessAdjusted) {
+        setNativeScreenBrightness(sessionBrightness);
+        brightnessAppliedRef.current = true;
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [nativeBrightness]);
+
+  useEffect(() => () => {
+    if (brightnessAppliedRef.current) {
+      setNativeScreenBrightness(-1);
+      brightnessAppliedRef.current = false;
+    }
+  }, []);
 
   useEffect(() => {
     const cancel = () => {
@@ -408,6 +479,11 @@ export function useLandscapeGestures({
       if (absY > DEADZONE_PX && absY > absX * AXIS_LOCK_RATIO) {
         s.state = "locked";
         s.lockVy = pt.vy;
+        if (s.side === "brightness" && !sessionBrightnessAdjusted && hasNativeScreenBrightness()) {
+          // 首次调整从当前系统亮度起步，避免从默认值 100% 跳变。
+          const systemBrightness = getNativeScreenBrightness();
+          if (systemBrightness != null) seedSessionBrightness(systemBrightness);
+        }
         const startVal = s.side === "brightness"
           ? sessionBrightness
           : (cur.muted ? 0 : cur.effectiveVolume);
@@ -592,6 +668,8 @@ export function useLandscapeGestures({
 
   return {
     brightness,
+    /** 原生亮度可用时停用黑色遮罩（真正跟随系统/绝对亮度）；否则遮罩压暗。 */
+    overlayBrightness: nativeBrightness ? MAX_BRIGHTNESS : brightness,
     effectiveVolume,
     hud,
     dragging,
