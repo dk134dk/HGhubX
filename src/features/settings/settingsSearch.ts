@@ -63,6 +63,7 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
       N_("common.mute"),
       N_("feed.preferHd"),
       N_("settings.backgroundPlay"),
+      N_("settings.seekSensitivity"),
       N_("settings.skipIntro"),
       N_("settings.skipOutro"),
       N_("settings.autoHideIdlePlaybackControls"),
