@@ -490,6 +490,8 @@ export const api = {
   sourceSetAllowUntrusted: (allow: boolean) =>
     call<SourceStateSnapshot>("source_set_allow_untrusted", { allow }),
   sourceCreateShareLink: (ids: string[]) => call<string>("source_create_share_link", { ids }),
+  sourceExportBackup: (backup: unknown, reveal: boolean, title: string) =>
+    call<SourceBackupExport>("source_export_backup", { backup, reveal, title }),
   sourceCheckUpdate: (id: string) => call<SourceUpdateOutcome>("source_check_update", { id }),
   sourceTest: (id: string, query?: string) =>
     call<SourceTestOutcome>("source_test", { id, query: query ?? null }),
@@ -940,6 +942,18 @@ export type SourceStateSnapshot = {
   activeSourceId: string | null;
   allowUntrusted: boolean;
   sources: InstalledSourceSummary[];
+};
+
+export type SourceBackupExport = {
+  filename: string;
+  path: string | null;
+  /** Empty when native share/reveal already handled the file on disk. */
+  content: string;
+  sourceCount: number;
+  activeSourceId: string | null;
+  nativeOpened: boolean;
+  nativeOutcome: string | null;
+  nativeError: string | null;
 };
 
 export function hasBrowsableSourceOrigin(origins: readonly string[] | null | undefined): boolean {
