@@ -323,7 +323,7 @@ export default function Feed({
     canSearch: capabilities.search, canComments: capabilities.detail.comments, canEpisodes: capabilities.detail.episodes,
     panel, setPanel, closePanels, setSearching, videoRef, playbackClock, duration, effRate, setRate, onUnlockSpeed: unlockSpeed,
     muted, setMuted, volume, setVolume, fs, landscapeVideo, toggleFull, enterFs, exitFs, setTheater,
-    togglePlayback, stepDir, onLike, onFav, toast,
+    togglePlayback, stepDir, onLike, onFav, toast, keyboardSeekSecs: prefs.keyboardSeekSecs,
   });
 
   useMediaSession({

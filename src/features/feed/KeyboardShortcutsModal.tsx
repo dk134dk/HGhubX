@@ -3,6 +3,7 @@ import { platform } from "../../shared/api/api";
 import { isDesktopPortraitDockSupported } from "../../shared/model/portraitDock";
 import { DialogHeader, Modal } from "../../shared/ui/ui";
 import { tr } from "../../shared/i18n";
+import { usePreferences } from "../../shared/model/store";
 
 type ShortcutRow = {
   keys: readonly string[];
@@ -31,6 +32,7 @@ export default function KeyboardShortcutsModal({
   open, onClose, isDesktop, mode, kind, hasVideoUrl,
   canPlay, canSearch, canComments, canEpisodes,
 }: Props) {
+  const { keyboardSeekSecs } = usePreferences();
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e: KeyboardEvent) => {
@@ -56,13 +58,13 @@ export default function KeyboardShortcutsModal({
   if (canPlay) {
     playbackRows.push(
       { keys: ["Space", "K"], label: tr("feed.playPause") },
-      { keys: ["←", "→"], label: tr("feed.seek5sPlus5s") },
+      { keys: ["←", "→"], label: tr("shortcuts.seekStep", keyboardSeekSecs) },
       { keys: ["[", "]"], label: tr("feed.slowerFaster") },
       { keys: ["R"], label: tr("feed.replayEpisode") },
       { keys: ["M"], label: tr("feed.muteUnmute") },
     );
     if (isDesktop) {
-      playbackRows.push({ keys: ["Shift+↑", "Shift+↓"], label: tr("feed.volumeUpDown") });
+      playbackRows.push({ keys: ["↑", "↓"], label: tr("feed.volumeUpDown") });
     }
   }
   playbackRows.push({ keys: ["F"], label: tr("feed.fullscreenExitFullscreen") });
@@ -74,7 +76,7 @@ export default function KeyboardShortcutsModal({
   }
 
   const browseRows: ShortcutRow[] = [
-    { keys: ["↑", "↓"], label: tr("feed.previousNext") },
+    { keys: isDesktop ? ["Shift+↑", "Shift+↓"] : ["↑", "↓"], label: tr("feed.previousNext") },
     { keys: ["D"], label: kind === "post" && !hasVideoUrl ? tr("feed.articleDetails") : tr("feed.detailsPanel") },
   ];
   if (kind === "video" && canEpisodes) {

@@ -2,7 +2,7 @@ import { Button, Input } from "../../shared/ui/ios/controls";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { fmtTime, isMobile } from "../../shared/api/api";
-import type { EnhanceStrength } from "../../shared/model/store";
+import { usePreferences, type EnhanceStrength } from "../../shared/model/store";
 import { BufferingIndicator } from "./BufferingIndicator";
 import { createPlaybackClock, type PlaybackClock } from "./playbackClock";
 import { useSeekInput } from "./useSeekInput";
@@ -90,7 +90,7 @@ function InlineSeekRow({
             <strong>{fmtTime(seek.time)}</strong><span> / {fmtTime(duration)}</span>
           </span>
         )}
-        <Input aria-label={tr("player.playbackProgress")} type="range" {...seek.inputProps}
+        <Input aria-label={tr("player.playbackProgress")} type="range" data-seek-input {...seek.inputProps}
           className="hg-range" style={{ ...seek.inputProps.style, "--fill": `${pct}%` } as React.CSSProperties} />
       </div>
       <span className="post-player-time">{fmtTime(seek.time)} / {fmtTime(duration)}</span>
@@ -202,8 +202,9 @@ export default function Player({
     setRate(next);
   };
 
-  const shortcutState = useRef({ rate, duration, onToggleMute, toggleFull });
-  shortcutState.current = { rate, duration, onToggleMute, toggleFull };
+  const { keyboardSeekSecs } = usePreferences();
+  const shortcutState = useRef({ rate, duration, onToggleMute, toggleFull, keyboardSeekSecs });
+  shortcutState.current = { rate, duration, onToggleMute, toggleFull, keyboardSeekSecs };
   useEffect(() => {
     if (!active || controlsLocked) return undefined;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -211,15 +212,16 @@ export default function Player({
       const root = wrapRef.current;
       if (!root || root.closest("[inert]")) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT"
+      const onSeekInput = target?.tagName === "INPUT" && target.getAttribute("type") === "range" && target.hasAttribute("data-seek-input");
+      if (!onSeekInput && target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT"
         || target.isContentEditable || target.closest('[contenteditable=""], [contenteditable="true"], [role="dialog"], [role="menu"]'))) {
         return;
       }
-      const { rate: curRate, duration: curDur, onToggleMute: muteCb, toggleFull: fullCb } = shortcutState.current;
+      const { rate: curRate, duration: curDur, onToggleMute: muteCb, toggleFull: fullCb, keyboardSeekSecs: seekStep } = shortcutState.current;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         if (target?.closest?.('[role="slider"]')) return;
         e.preventDefault();
-        const delta = e.key === "ArrowLeft" ? -5 : 5;
+        const delta = e.key === "ArrowLeft" ? -seekStep : seekStep;
         const video = videoRef.current;
         const curTime = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
         const dur = curDur > 0 ? curDur : (video?.duration && Number.isFinite(video.duration) ? video.duration : 0);
