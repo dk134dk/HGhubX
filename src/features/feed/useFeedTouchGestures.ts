@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import type { PlaybackClock, VideoHandle } from "../playback";
 import type { Toast } from "../../shared/model/store";
 import {
-  clampGestureSeek, getGestureZone, getHoldPoint, initialHoldSpeedStep, moveSpeedHold, startSpeedHold,
-  DOUBLE_TAP_MS, HOLD_DELAY_MS, HOLD_SPEED_STEPS, TAP_JUMP_SECS,
+  clampGestureSeek, getGestureZone, getHoldPoint, initialHoldSpeedStep, moveSpeedHold, resolveGestureScrubTarget, startSpeedHold,
+  DOUBLE_TAP_MS, HOLD_DELAY_MS, HOLD_SPEED_STEPS, LONG_SCRUB_DELAY_MS, SCRUB_DEADZONE_PX, TAP_JUMP_SECS,
   type GestureZone, type HoldRect, type HoldRotation, type MobileGestureCue, type SpeedHold,
 } from "./mobileHold";
 import { resolveFullscreenEpisodeSwipe } from "./fullscreenEpisodeSwipe";
@@ -91,9 +91,26 @@ export function useFeedTouchGestures({
   const gesture = useRef<{
     pointerId: number; x: number; y: number; clientX: number; clientY: number; startY: number; t: number; panAt: number; timer: number | null;
     mode: "idle" | "hold" | "scrub" | "pan"; base: number; width: number; playing: boolean;
+    scrubAt: number; lastDx: number; longScrub: boolean; scrubTimer: number | null;
     revealOnly: boolean; dragged: boolean;
     zone: GestureZone; hold: SpeedHold | null; rect: HoldRect; rotation: HoldRotation;
   } | null>(null);
+  const scrubTotal = () => {
+    const rawTotal = duration || videoRef.current?.el()?.duration || 0;
+    return Number.isFinite(rawTotal) && rawTotal > 0 ? rawTotal : 0;
+  };
+  /* Quick swipe previews base ± QUICK_SCRUB_JUMP_SECS; after LONG_SCRUB_DELAY_MS
+     held down it previews the original linear mapping. Shared by onMove and the
+     long-scrub timer so a stationary finger still switches preview at 2s. */
+  const previewScrub = (g: { base: number; width: number; longScrub: boolean }, dx: number) => {
+    const total = scrubTotal();
+    if (!total) return null;
+    const target = resolveGestureScrubTarget({ base: g.base, dx, width: g.width, duration: total, longScrub: g.longScrub });
+    scrubTarget.current = target;
+    scrubPreview.set(target / total);
+    setGestureScrubbing(true);
+    return target;
+  };
   const chromeSwipe = useRef<{
     pointerId: number; x: number; y: number; t: number; axisAt: number;
     axis: "none" | "vertical" | "horizontal"; dragged: boolean;
@@ -278,6 +295,7 @@ export function useFeedTouchGestures({
         rotation,
       };
       if (gesture.current?.timer) window.clearTimeout(gesture.current.timer);
+      if (gesture.current?.scrubTimer) window.clearTimeout(gesture.current.scrubTimer);
       if (gesture.current?.mode === "scrub") {
         setGestureScrubbing(false);
         scrubPreview.set(null);
@@ -302,6 +320,7 @@ export function useFeedTouchGestures({
     const g = {
       pointerId, x: point.x, y: point.y, clientX: e.clientX, clientY: e.clientY, startY: point.y, t: Date.now(), panAt: 0, base: videoRef.current?.el()?.currentTime ?? playbackClock.getSnapshot(), width,
       mode: "idle" as const,
+      scrubAt: 0, lastDx: 0, longScrub: false, scrubTimer: null as number | null,
       zone, hold: null as SpeedHold | null, rect, rotation,
       playing: videoRef.current?.el()?.paused === false,
       revealOnly, dragged: false,
@@ -378,9 +397,22 @@ export function useFeedTouchGestures({
     }
 
     if (g.mode === "idle") {
-      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy)) {
+      if (Math.abs(dx) > SCRUB_DEADZONE_PX && Math.abs(dx) > Math.abs(dy)) {
         if (g.timer) window.clearTimeout(g.timer);
         g.mode = "scrub";
+        g.scrubAt = Date.now();
+        g.lastDx = dx;
+        g.longScrub = false;
+        /* Released before this fires: fixed ±20s jump. Still held when it
+           fires: switch to the original linear drag mapping. */
+        g.scrubTimer = window.setTimeout(() => {
+          const cur = gesture.current;
+          if (!cur || cur.pointerId !== g.pointerId || cur.mode !== "scrub" || document.hidden) return;
+          cur.scrubTimer = null;
+          cur.longScrub = true;
+          previewScrub(cur, cur.lastDx);
+          triggerHaptic("tick");
+        }, LONG_SCRUB_DELAY_MS);
         clearTap();
         wake();
         videoRef.current?.pause();
@@ -407,13 +439,8 @@ export function useFeedTouchGestures({
     }
 
     if (g.mode === "scrub") {
-      const rawTotal = duration || videoRef.current?.el()?.duration || 0;
-      const total = Number.isFinite(rawTotal) && rawTotal > 0 ? rawTotal : 0;
-      if (!total) return;
-      const target = Math.max(0, Math.min(total, g.base + (dx / g.width) * total));
-      scrubTarget.current = target;
-      scrubPreview.set(target / total);
-      setGestureScrubbing(true);
+      g.lastDx = dx;
+      previewScrub(g, dx);
     }
   };
 
@@ -444,6 +471,7 @@ export function useFeedTouchGestures({
       return;
     }
     window.clearTimeout(g.timer ?? undefined);
+    window.clearTimeout(g.scrubTimer ?? undefined);
     if (cancelled) clearTap();
     if (g.mode === "hold") {
       if (!cancelled && e && g.hold && activeRef.current && !controlsLocked && !document.hidden && videoRef.current?.isActive()) {
@@ -458,7 +486,20 @@ export function useFeedTouchGestures({
       return;
     }
     if (g.mode === "scrub") {
-      const target = scrubTarget.current;
+      let target = scrubTarget.current;
+      if (!cancelled && e) {
+        /* Decide from the release point, not the last move: a quick swipe's
+           direction (and a return inside the deadzone, which cancels) must
+           reflect where the finger actually lifted. getHoldPoint keeps this
+           in player coordinates under the rotated fullscreen stage. The
+           elapsed check covers release racing the long-scrub timer. */
+        const point = getHoldPoint(e.clientX, e.clientY, g.rect, g.rotation);
+        const finalDx = point.x - g.x;
+        const longScrub = g.longScrub || Date.now() - g.scrubAt >= LONG_SCRUB_DELAY_MS;
+        const total = scrubTotal();
+        if (!longScrub && Math.abs(finalDx) <= SCRUB_DEADZONE_PX) target = null;
+        else if (total) target = resolveGestureScrubTarget({ base: g.base, dx: finalDx, width: g.width, duration: total, longScrub });
+      }
       if (!cancelled && target != null) {
         videoRef.current?.seek(target, "mobile_gesture");
         playbackClock.publish(target);
