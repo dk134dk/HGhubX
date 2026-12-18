@@ -18,7 +18,7 @@ on:
         type: boolean
         default: true
       tag:
-        description: "发版 tag（如 v2.2.6）：配合 platforms=all 且 quick=false 发布 Release；留空只出产物"
+        description: "发版 tag（如 v2.2.6）：配合 platforms=all 或 android-arm64 且 quick=false 发布 Release；留空只出产物"
         type: string
         default: ""
       prerelease:
@@ -97,7 +97,8 @@ jobs:
           RELEASE_TAG=""
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* ]] ||
              [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$INPUT_TAG" &&
-                "$INPUT_PLATFORMS" == all && "$QUICK" == false && "$VERIFY_UPDATER" != true ]]; then
+                ( "$INPUT_PLATFORMS" == all || "$INPUT_PLATFORMS" == android-arm64 ) &&
+                "$QUICK" == false && "$VERIFY_UPDATER" != true ]]; then
             RELEASE_TAG="$TAG"
           fi
           if [[ -n "$RELEASE_TAG" && "$RELEASE_TAG" != v* ]]; then
@@ -793,19 +794,21 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: [preflight, windows, android, macos, linux, ios, harmonyos, sign-desktop-update]
-    # iOS 与 HarmonyOS 未签包失败时不阻断其余正式平台，成功时随同一 Release 一并发布
+    # iOS 与 HarmonyOS 未签包失败时不阻断其余正式平台，成功时随同一 Release 一并发布。
+    # platforms=android-arm64 手动发布时其余平台 job 为 skipped，只要求 android 成功。
     if: >-
       always() &&
       !cancelled() &&
       needs.preflight.result == 'success' &&
       needs.preflight.outputs.release_tag != '' &&
-      (needs.preflight.outputs.updater_mode != 'release' || needs.sign-desktop-update.result == 'success') &&
-      needs.windows.result == 'success' &&
       needs.android.result == 'success' &&
-      needs.macos.result == 'success' &&
-      needs.linux.result == 'success' &&
-      (needs.ios.result == 'success' || needs.ios.result == 'failure') &&
-      (needs.harmonyos.result == 'success' || needs.harmonyos.result == 'failure')
+      (inputs.platforms == 'android-arm64' ||
+       ((needs.preflight.outputs.updater_mode != 'release' || needs.sign-desktop-update.result == 'success') &&
+        needs.windows.result == 'success' &&
+        needs.macos.result == 'success' &&
+        needs.linux.result == 'success' &&
+        (needs.ios.result == 'success' || needs.ios.result == 'failure') &&
+        (needs.harmonyos.result == 'success' || needs.harmonyos.result == 'failure')))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
