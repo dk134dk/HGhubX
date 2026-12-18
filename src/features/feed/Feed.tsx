@@ -278,11 +278,12 @@ export default function Feed({
   } = useFeedTouchGestures({
     videoRef, pinchRef, zoomStageRef, playbackClock, isDesktop, active, controlsLocked, setControlsLocked, showHoldGuide, rate,
     rotated, fs, clean, setClean, idle, autoIdle: phase !== "visible", setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap: episodeState.setEpMap,
-    episodesLength: episodes.length, go, dragFeed, settleDrag, duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
+    episodesLength: episodes.length, go, dragFeed, settleDrag, duration, seekSensitivitySecs: prefs.seekSensitivitySecs, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
     holdEnabled: !isDesktop && allowed && !panel && !tagMenu && !searching && orientTransition === "idle",
   });
   const landscapeGestures = useLandscapeGestures({
     enabled: active && ((!isDesktop && fs && (rotated || vpLandscape)) || fullscreen) && !controlsLocked && !panel && !quickMenu && !tagMenu && !searching && !shortcutsOpen && !showHoldGuide && holdSpeed === 0 && orientTransition === "idle",
+    brightnessOverrideActive: active && !isDesktop && fs && (rotated || vpLandscape),
     rotated, isDesktop, volume, muted, setVolume, setMuted, onWake: wake, touchHandlers: { onDown, onMove, onUp },
   });
   const pauseEpisodeHintVisible = !isDesktop && fs && active && kind === "video" && paused && !err && !scrubbing && !controlsLocked && episodes.length > 1;
@@ -492,7 +493,7 @@ export default function Feed({
                           }} />
                       </div>
                     )}
-                    <LandscapeBrightnessOverlay brightness={landscapeGestures.brightness} />
+                    <LandscapeBrightnessOverlay brightness={landscapeGestures.overlayBrightness} />
                     {!playUrl && (
                       <div className="absolute inset-0 pointer-events-none">
                         {(!filtering || checked[itemTagKey] || itemTagKey in tagsByKey) &&
