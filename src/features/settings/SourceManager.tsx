@@ -215,6 +215,7 @@ export default function SourceManager({
   const [confirmRemoveSource, setConfirmRemoveSource] = useState<InstalledSourceSummary | null>(null);
   const [confirmBackupExport, setConfirmBackupExport] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<{ raw: string; parsed: ParsedSourceBackup } | null>(null);
+  const [backupError, setBackupError] = useState("");
   const [removeError, setRemoveError] = useState("");
   const [openMenu, setOpenMenu] = useState<OpenSourceMenu | null>(null);
   const [menuPos, setMenuPos] = useState<MenuPosition | null>(null);
@@ -398,6 +399,7 @@ export default function SourceManager({
         return;
       }
       if (parsedBackup) {
+        setBackupError("");
         setPendingRestore({ raw, parsed: parsedBackup });
         return;
       }
@@ -547,12 +549,14 @@ export default function SourceManager({
     if (sourceActionsBusy) return;
     setActionId("backup:export");
     setError("");
+    setBackupError("");
     try {
       let currentOrganization = organization;
       try {
         currentOrganization = readSourceOrganization();
       } catch {
         setOrganizationError(tr("source.couldNotLoadVideoSourcePreferences"));
+        setBackupError(tr("source.couldNotLoadVideoSourcePreferences"));
         return;
       }
       const meta = buildSourceBackupMeta(
@@ -580,7 +584,9 @@ export default function SourceManager({
       else if (shared === "download") toast(tr("source.backupSaved"), "ok");
       else if (shared === "unsupported") setError(tr("source.backupExportFailed"));
     } catch (e) {
-      setError(formatUserError(e, N_("source.backupExportFailed")));
+      const message = formatUserError(e, N_("source.backupExportFailed"));
+      setError(message);
+      setBackupError(message);
     } finally {
       setActionId("");
     }
@@ -591,6 +597,7 @@ export default function SourceManager({
     const { raw, parsed } = pendingRestore;
     setActionId("backup:restore");
     setError("");
+    setBackupError("");
     try {
       let importedIds: string[] = [];
       let failedCount = 0;
@@ -629,7 +636,9 @@ export default function SourceManager({
         failedCount > 0 || mergeError ? "info" : "ok",
       );
     } catch (e) {
-      setError(formatSourceImportError(e).message);
+      const message = formatSourceImportError(e).message;
+      setError(message);
+      setBackupError(message);
     } finally {
       setActionId("");
     }
@@ -1250,7 +1259,7 @@ export default function SourceManager({
                 <Button
                   variant="secondary"
                   disabled={sourceActionsBusy}
-                  onClick={() => setConfirmBackupExport(true)}
+                  onClick={() => { setBackupError(""); setConfirmBackupExport(true); }}
                   className={`${SOURCE_ACTION} inline-flex items-center gap-1.5`}
                 >
                   {tr("source.backupExportTitle")}
@@ -1755,6 +1764,7 @@ export default function SourceManager({
         confirmLabel={tr("source.backupExportAction")}
         danger={false}
         busy={actionId === "backup:export"}
+        error={backupError || null}
         onConfirm={() => void exportBackup()}
       />
       <ConfirmDialog
@@ -1769,6 +1779,7 @@ export default function SourceManager({
         confirmLabel={tr("source.backupRestoreAction")}
         danger={false}
         busy={actionId === "backup:restore"}
+        error={backupError || null}
         onConfirm={() => void restoreBackup()}
       />
     </>
@@ -1861,7 +1872,6 @@ export default function SourceManager({
         {body}
         {mobileActionSheet}
         {removeConfirmDialog}
-      {backupDialogs}
         {backupDialogs}
         {lanDialog}
         {cookieManagerDialog}
@@ -1877,6 +1887,7 @@ export default function SourceManager({
         : <Modal open={open && !scanOpen && !lanOpen && !cookieManagerOpen} onClose={closePanel} label={panelTitle} width={720}>{body}</Modal>}
       {mobileActionSheet}
       {removeConfirmDialog}
+      {backupDialogs}
       {lanDialog}
       {cookieManagerDialog}
       {mobileScanModal}
