@@ -649,6 +649,13 @@ class MainActivity : TauriActivity() {
   private var webViewKeptResumedForBrowserFetch = false
   private var webViewTimersPaused = false
   private val mainHandler = Handler(Looper.getMainLooper())
+  @Volatile private var pendingScreenBrightness = -1f
+  private val applyScreenBrightness = Runnable {
+    if (isFinishing || isDestroyed) return@Runnable
+    val attrs = window.attributes
+    attrs.screenBrightness = pendingScreenBrightness
+    window.attributes = attrs
+  }
   private var bgResumeToken = 0
   private val mediaDispatcherToken = Any()
   private lateinit var pipHelper: PictureInPictureHelper
@@ -1199,6 +1206,26 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface
+    fun setScreenBrightness(value: Float) {
+      if (isFinishing || isDestroyed || value.isNaN()) return
+      // 负数恢复跟随系统；0..1 为本窗口覆盖值，可高于系统亮度。
+      pendingScreenBrightness = if (value < 0f) -1f else value.coerceIn(0f, 1f)
+      // JavascriptInterface 在桥线程回调；合并高频拖动调用，只保留最新值上 UI 线程。
+      mainHandler.removeCallbacks(applyScreenBrightness)
+      mainHandler.post(applyScreenBrightness)
+    }
+
+    @JavascriptInterface
+    fun getScreenBrightness(): Float {
+      // 仅用于首次手势播种：返回系统手动亮度（自动亮度时为近似值），失败返回 -1。
+      return try {
+        Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
+      } catch (_: Throwable) {
+        -1f
+      }
+    }
+
+    @JavascriptInterface
     fun updateMediaSession(payloadJson: String) {
       if (isFinishing || isDestroyed) return
       MediaPlaybackService.update(applicationContext, payloadJson)
@@ -1698,6 +1725,14 @@ class MainActivity : TauriActivity() {
       super.onStop()
       return
     }
+    // 原生兜底：切后台必然恢复跟随系统亮度，即使 WebView 已被挂起。
+    mainHandler.removeCallbacks(applyScreenBrightness)
+    pendingScreenBrightness = -1f
+    if (!isFinishing && !isDestroyed) {
+      val attrs = window.attributes
+      attrs.screenBrightness = -1f
+      window.attributes = attrs
+    }
     if (portraitWaitPending || portraitWaiter != null) {
       ++orientationToken
       portraitWaitPending = false
@@ -1952,6 +1987,7 @@ class MainActivity : TauriActivity() {
   }
   // Also accept projects already generated with previous versions of this bridge.
   const previousPatchedHashes = new Set([
+    "9c299f3708da366bd7b17fe181ff77a213ace1a66af1a244ca5122944fd00d7e",
     "52a0435284e8cd76196b4e73ab2f8394f041675f7736af31e6c083aae4e72c31",
     "fd5f83e7377db5344964105d5a5eeaf332c598080ac1820c07e596c65b9f60e4",
     "875364ca6c68491074b33fb2eb1f222432d312c432a90972e949d0f0b2a76a92",
