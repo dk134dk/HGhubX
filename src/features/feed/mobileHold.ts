@@ -1,10 +1,13 @@
+import {
+  normalizeSeekSensitivitySecs,
+  seekExpansionMultiplier,
+  SEEK_EXPANSION_FULL_MS,
+  SEEK_EXPANSION_START_MS,
+} from "../../shared/model/seekSensitivity";
+
 export const HOLD_DELAY_MS = 280;
 export const DOUBLE_TAP_MS = 230;
 export const TAP_JUMP_SECS = 10;
-/** Quick horizontal swipe released before LONG_SCRUB_DELAY_MS jumps a fixed step. */
-export const QUICK_SCRUB_JUMP_SECS = 20;
-/** Holding a horizontal scrub this long switches it to the linear drag mapping. */
-export const LONG_SCRUB_DELAY_MS = 1500;
 export const SCRUB_DEADZONE_PX = 14;
 export const HOLD_SPEED_STEPS = [1.5, 2, 2.5, 3] as const;
 const HOLD_SPEED_NOTCH_PX = 28;
@@ -58,20 +61,33 @@ export function clampGestureSeek(time: number, duration: number) {
 }
 
 /**
- * Horizontal scrub target. A quick swipe jumps a fixed QUICK_SCRUB_JUMP_SECS in
- * the swipe direction (returning inside the deadzone previews the start point,
- * so releasing there cancels); once the scrub has been held past
- * LONG_SCRUB_DELAY_MS it maps displacement linearly over the full duration.
+ * Horizontal scrub target, driven by the 「快进/回退灵敏度」 base step
+ * (`sensitivitySecs`). A quick swipe jumps exactly that many seconds in the
+ * swipe direction, regardless of distance. Holding the scrub expands the
+ * jump smoothly: expansion starts after SEEK_EXPANSION_START_MS, is full at
+ * SEEK_EXPANSION_FULL_MS, and the full multiplier comes from how far the
+ * finger travelled (see seekExpansionMultiplier, up to 10x at full width).
+ * Moving back shrinks the target again; returning inside the deadzone
+ * previews the start point so releasing there cancels. The expanded jump is
+ * capped at a third of the duration (never below the base step itself) so a
+ * short clip cannot be skipped away in one hold. There is deliberately no
+ * linear displacement-to-duration mapping here; absolute positioning stays
+ * with the bottom progress bar.
  */
-export function resolveGestureScrubTarget({ base, dx, width, duration, longScrub }: {
-  base: number; dx: number; width: number; duration: number; longScrub: boolean;
+export function resolveGestureScrubTarget({ base, dx, width, duration, sensitivitySecs, heldMs }: {
+  base: number; dx: number; width: number; duration: number; sensitivitySecs: number; heldMs: number;
 }): number {
-  if (longScrub) {
-    const span = width > 0 ? width : 1;
-    return Math.max(0, Math.min(duration, base + (dx / span) * duration));
-  }
   if (Math.abs(dx) <= SCRUB_DEADZONE_PX) return clampGestureSeek(base, duration);
-  return clampGestureSeek(base + Math.sign(dx) * QUICK_SCRUB_JUMP_SECS, duration);
+  const step = normalizeSeekSensitivitySecs(sensitivitySecs);
+  const ratio = width > 0 ? Math.abs(dx) / width : 0;
+  const fullMultiplier = seekExpansionMultiplier(ratio);
+  const t = Math.max(0, Math.min(1,
+    (heldMs - SEEK_EXPANSION_START_MS) / (SEEK_EXPANSION_FULL_MS - SEEK_EXPANSION_START_MS)));
+  const eased = t * t * (3 - 2 * t);
+  const multiplier = 1 + (fullMultiplier - 1) * eased;
+  const cap = Math.max(step, duration / 3);
+  const offset = Math.min(step * multiplier, cap);
+  return clampGestureSeek(base + Math.sign(dx) * offset, duration);
 }
 
 export function initialHoldSpeedStep(baseRate: number): number {
