@@ -1040,6 +1040,37 @@ pub(crate) fn looks_like_challenge_page(status: u16, title: &str, html: &str) ->
         return true;
     }
 
+    // SafeLine （雷池） WAF interstitial: title is typically exactly 「安全验证」
+    // and the shell references safeline assets / sl-session. The challenge JS
+    // often never completes inside the hidden WebView, so it must be detected
+    // here to enter the existing interactive (visible WebView) flow.
+    // Guard against false positives on real content pages: if typical catalog
+    // content markers are present, it is not a challenge shell.
+    let has_content_markers = html_lower.contains("bt_img")
+        || html_lower.contains("mi_cont")
+        || html_lower.contains("search_list")
+        || html_lower.contains("moviedteail")
+        || html_lower.contains("dyxingq");
+    if !has_content_markers {
+        let safeline_title = title_lower == "安全验证"
+            || title_lower == "人机验证"
+            || title_lower.starts_with("安全验证")
+            || title_lower.contains("safeline");
+        let safeline_shell = html_lower.contains("safeline")
+            || html_lower.contains("sl-session")
+            || html_lower.contains("/.safeline/")
+            || html_lower.contains("雷池");
+        if safeline_title && (safeline_shell || html.len() < 64 * 1024) {
+            return true;
+        }
+        if safeline_shell
+            && (is_challenge_status || (status == 0 && html.len() < 64 * 1024))
+            && (html_lower.contains("安全验证") || html_lower.contains("人机验证"))
+        {
+            return true;
+        }
+    }
+
     if (is_challenge_status || (status == 0 && html.len() < 24 * 1024))
         && (html_lower.contains("verify you are human")
             || html_lower.contains("enable javascript and cookies to continue")
@@ -4359,6 +4390,23 @@ mod tests {
             403,
             "Security",
             "<html><script src=\"/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=abc\"></script></html>"
+        ));
+        // SafeLine （雷池） interstitial: exact 安全验证 title + safeline shell.
+        assert!(looks_like_challenge_page(
+            200,
+            "安全验证",
+            "<html><head><title>安全验证</title></head><body><script src=\"/.safeline/challenge.js\"></script></body></html>"
+        ));
+        assert!(looks_like_challenge_page(
+            403,
+            "",
+            "<html><head><title>安全验证</title></head><body>safeline sl-session</body></html>"
+        ));
+        // Real content page mentioning 安全验证 must not be treated as challenge.
+        assert!(!looks_like_challenge_page(
+            200,
+            "厂长影视",
+            "<html><body><div class=\"bt_img\">安全验证</div></body></html>"
         ));
         assert!(!looks_like_challenge_page(
             200,

@@ -1374,10 +1374,17 @@ pub(crate) fn parse_wildcard_origin(raw: &str) -> Option<String> {
     if raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return None;
     }
-    let rest = raw
-        .get(..10)
-        .filter(|prefix| prefix.eq_ignore_ascii_case("https://*."))
-        .map(|_| &raw[10..])?;
+    // Compat mode (strict security off) also accepts http://*. wildcards so
+    // HTTP-only backends can be declared; strict mode is unchanged.
+    let rest = match raw.get(..10).filter(|p| p.eq_ignore_ascii_case("https://*.")) {
+        Some(_) => &raw[10..],
+        None if !crate::network_policy::strict_security()
+            && raw.get(..9).is_some_and(|p| p.eq_ignore_ascii_case("http://*.")) =>
+        {
+            &raw[9..]
+        }
+        None => return None,
+    };
     if rest.is_empty()
         || rest.len() > 253
         || rest.starts_with('.')
@@ -1455,25 +1462,47 @@ fn fast_exact_origin_match(target: &url::Url, entry: &str) -> Option<bool> {
     if host.is_empty() || host.ends_with('.') {
         return None;
     }
-    if !scheme.eq_ignore_ascii_case(target.scheme()) {
+    if !scheme.eq_ignore_ascii_case(target.scheme())
+        && crate::network_policy::strict_security()
+    {
         return Some(false);
     }
-    let default_port = if scheme.eq_ignore_ascii_case("https") { 443 } else { 80 };
-    let entry_port = port.unwrap_or(default_port);
-    if target.port_or_known_default() != Some(entry_port) {
-        return Some(false);
+    // Compat mode: scheme-insensitive host match (http target may match an
+    // https entry and vice versa). An explicit entry port must still match;
+    // otherwise the target must use its own scheme's default port.
+    match port {
+        Some(entry_port) => {
+            if target.port_or_known_default() != Some(entry_port) {
+                return Some(false);
+            }
+        }
+        None => {
+            if target.port().is_some() {
+                return Some(false);
+            }
+        }
     }
     Some(target.host_str().is_some_and(|th| th.eq_ignore_ascii_case(host)))
 }
 
 pub(crate) fn origin_entry_matches(target: &url::Url, entry: &str) -> bool {
-    if entry
+    let is_wildcard_entry = entry
         .as_bytes()
         .get(..10)
         .is_some_and(|p| p.eq_ignore_ascii_case(b"https://*."))
-    {
+        || (!crate::network_policy::strict_security()
+            && entry
+                .as_bytes()
+                .get(..9)
+                .is_some_and(|p| p.eq_ignore_ascii_case(b"http://*.")));
+    if is_wildcard_entry {
         if let Some(base_domain) = parse_wildcard_origin(entry) {
-            if target.scheme() != "https" || target.port().is_some() {
+            let scheme_ok = if crate::network_policy::strict_security() {
+                target.scheme() == "https"
+            } else {
+                matches!(target.scheme(), "https" | "http")
+            };
+            if !scheme_ok || target.port().is_some() {
                 return false;
             }
             let Some(url::Host::Domain(raw_host)) = target.host() else {
@@ -1494,9 +1523,18 @@ pub(crate) fn origin_entry_matches(target: &url::Url, entry: &str) -> bool {
         return matched;
     }
     let target_origin = target.origin().ascii_serialization();
-    url::Url::parse(entry)
-        .ok()
-        .is_some_and(|u| u.origin().ascii_serialization().eq_ignore_ascii_case(&target_origin))
+    url::Url::parse(entry).ok().is_some_and(|u| {
+        u.origin()
+            .ascii_serialization()
+            .eq_ignore_ascii_case(&target_origin)
+            || (!crate::network_policy::strict_security()
+                && u.host_str().is_some_and(|h| {
+                    target
+                        .host_str()
+                        .is_some_and(|th| th.eq_ignore_ascii_case(h))
+                })
+                && u.port() == target.port())
+    })
 }
 
 fn validate_origin_list(
@@ -1535,15 +1573,33 @@ fn validate_origin_list(
                 .get(..9)
                 .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://*."))
         {
-            return Err(crate::i18n_err::fmt2(
-                "error.sourceFieldHttpsOnly",
-                label,
-                raw,
-            ));
+            // Compat mode accepts http://*. wildcards (validated like https ones).
+            if crate::network_policy::strict_security() {
+                return Err(crate::i18n_err::fmt2(
+                    "error.sourceFieldHttpsOnly",
+                    label,
+                    raw,
+                ));
+            }
+            let Some(base) = parse_wildcard_origin(raw) else {
+                return Err(crate::i18n_err::fmt3(
+                    "error.sourceFieldInvalidUrl",
+                    label,
+                    raw,
+                    crate::i18n_err::key("error.targetUrlInvalid"),
+                ));
+            };
+            crate::network_policy::parse_target_with_mode(&format!("https://{base}"), true)
+                .map_err(|e| crate::i18n_err::fmt3("error.sourceFieldInvalidUrl", label, raw, e))?;
+            continue;
         }
         let parsed = crate::network_policy::parse_target(raw)
             .map_err(|e| crate::i18n_err::fmt3("error.sourceFieldInvalidUrl", label, raw, e))?;
-        if parsed.scheme() != "https" {
+        // Compat mode (strict security off) accepts http origins so HTTP-only
+        // backends can be imported; strict mode behavior is unchanged.
+        if parsed.scheme() != "https"
+            && !(parsed.scheme() == "http" && !crate::network_policy::strict_security())
+        {
             return Err(crate::i18n_err::fmt2(
                 "error.sourceFieldHttpsOnly",
                 label,
