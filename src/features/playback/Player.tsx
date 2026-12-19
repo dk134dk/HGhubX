@@ -297,6 +297,11 @@ export default function Player({
         data-playing={playing} data-fullscreen={full} data-fullscreen-fallback={fallback} data-scrubbing={scrubbing || undefined} data-controls-hidden={hideInlineControls || undefined}
         onPointerEnter={() => setHovered(true)}
         onPointerLeave={() => setHovered(false)}
+        onDoubleClick={(e) => {
+          if (isMobile || controlsLocked) return;
+          if ((e.target as HTMLElement).closest('button, input, select, textarea, a[href], [role="button"], [role="slider"], [role="menu"], [role="dialog"]')) return;
+          toggleFull();
+        }}
         onFocus={() => setFocusWithin(true)}
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusWithin(false); }}>
         <div className="absolute inset-0" inert={controlsLocked}>

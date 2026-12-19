@@ -46,6 +46,7 @@ pub(crate) const INTERACTIVE_VERIFY_MAX_WAIT_MS: u64 = 90_000;
 pub(crate) const AUTO_SETTLE_GRACE_MS: u64 = 6_000;
 const RECURRENT_CHALLENGE_GRACE_MS: u64 = 800;
 const INTERACTIVE_SHOW_HEADROOM_MS: u64 = 1_500;
+const INTERACTIVE_ABORT_COOLDOWN_MS: u64 = 30_000;
 pub(crate) const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const FAST_FETCH_MAX_CONCURRENCY: usize = 2;
 const FAST_FETCH_COOLDOWN_SECS: u64 = 120;
@@ -1052,9 +1053,8 @@ pub(crate) fn looks_like_challenge_page(status: u16, title: &str, html: &str) ->
         || html_lower.contains("moviedteail")
         || html_lower.contains("dyxingq");
     if !has_content_markers {
-        let safeline_title = title_lower == "安全验证"
-            || title_lower == "人机验证"
-            || title_lower.starts_with("安全验证")
+        let safeline_title = title_lower.contains("安全验证")
+            || title_lower.contains("人机验证")
             || title_lower.contains("safeline");
         let safeline_shell = html_lower.contains("safeline")
             || html_lower.contains("sl-session")
@@ -1063,8 +1063,12 @@ pub(crate) fn looks_like_challenge_page(status: u16, title: &str, html: &str) ->
         if safeline_title && (safeline_shell || html.len() < 64 * 1024) {
             return true;
         }
+        // SafeLine shells are commonly served with HTTP 200 (observed
+        // ~15 KB interstitial), so do not require a challenge status here;
+        // the shell markers plus verification wording on a small page are
+        // specific enough, and content-marker pages are excluded above.
         if safeline_shell
-            && (is_challenge_status || (status == 0 && html.len() < 64 * 1024))
+            && html.len() < 64 * 1024
             && (html_lower.contains("安全验证") || html_lower.contains("人机验证"))
         {
             return true;
@@ -3194,15 +3198,26 @@ async fn run_full_page_warmup(
         let elapsed_ms = now.duration_since(start).as_millis() as u64;
         let load_committed = eval.load_seq > before_seq || elapsed_ms >= 1_500;
         let dom_readable = snap.ready_state == "complete" || snap.ready_state == "interactive";
+        // Challenge shells (e.g. SafeLine) may keep readyState at "loading"
+        // indefinitely inside the hidden WebView because their JS timers
+        // are throttled/paused offscreen. Detect them from the snapshot
+        // title/html even before the document becomes readable, otherwise
+        // the poll loop never reaches the challenge branch and the fetch
+        // simply times out.
+        let challenge_snapshot = settled_url
+            && !is_scrubbed
+            && load_committed
+            && looks_like_challenge_page(eval.status, &snap.title, &snap.html);
 
-        if !(settled_url && !is_scrubbed && load_committed && dom_readable) {
+        if !(settled_url && !is_scrubbed && load_committed && (dom_readable || challenge_snapshot))
+        {
             continue;
         }
         if trace {
             first_readable_ms.get_or_insert(elapsed_ms);
         }
 
-        if looks_like_challenge_page(eval.status, &snap.title, &snap.html) {
+        if challenge_snapshot {
             ever_saw_challenge = true;
             challenge_cleared_polls = 0;
             let first = *challenge_first_seen.get_or_insert(now);
@@ -4194,7 +4209,16 @@ async fn execute_inner(req: BrowserFetchRequest) -> Result<BrowserFetchResponse,
             && write_guard.captured_global_epoch == cur_global
         {
             if let Some(abort) = &write_guard.last_interactive_abort {
-                if req_started <= abort.at && abort.origin.eq_ignore_ascii_case(&plan.initial_origin) {
+                // Requests queued before the abort fail fast with the same
+                // error. Also suppress re-popping the verification UI for a
+                // short cooldown after a user abort, so serial category
+                // previews do not each open the dialog; an explicit retry
+                // after the cooldown can show it again.
+                let in_cooldown =
+                    abort.at.elapsed() < Duration::from_millis(INTERACTIVE_ABORT_COOLDOWN_MS);
+                if (req_started <= abort.at || in_cooldown)
+                    && abort.origin.eq_ignore_ascii_case(&plan.initial_origin)
+                {
                     return Err(abort.error.clone());
                 }
             }
@@ -4401,6 +4425,12 @@ mod tests {
             403,
             "",
             "<html><head><title>安全验证</title></head><body>safeline sl-session</body></html>"
+        ));
+        // SafeLine shell served with HTTP 200 and no snapshot title yet.
+        assert!(looks_like_challenge_page(
+            200,
+            "",
+            "<html><body>安全验证 safeline sl-session</body></html>"
         ));
         // Real content page mentioning 安全验证 must not be treated as challenge.
         assert!(!looks_like_challenge_page(

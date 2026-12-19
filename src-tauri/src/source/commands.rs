@@ -2159,7 +2159,24 @@ pub(crate) async fn invoke_active(
     auth_token: Option<String>,
     base_override: Option<String>,
 ) -> Result<Value, String> {
-    let interactive = matches!(method, "register" | "authSendCode" | "authCaptcha");
+    // Content methods must also be allowed to surface the interactive
+    // (visible WebView) verification flow: WAF interstitials such as
+    // SafeLine never complete inside the hidden WebView, so without this
+    // home/category/search/detail fetches can only time out or fail with
+    // NeedsVerification and the challenge UI never appears. Repeated
+    // pop-ups after a user abort are suppressed by the abort cooldown in
+    // browser_fetch::execute_inner.
+    let interactive = matches!(
+        method,
+        "register"
+            | "authSendCode"
+            | "authCaptcha"
+            | "home"
+            | "category"
+            | "search"
+            | "detail"
+            | "playback"
+    );
     invoke_active_with_interaction(method, input, auth_token, base_override, interactive).await
 }
 
