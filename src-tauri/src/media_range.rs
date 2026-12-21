@@ -1647,8 +1647,8 @@ pub(crate) fn serve_cached_body(
 /// Initial open-ended `bytes=0-` window (512 KiB): holds fast-start MP4 `moov`
 /// plus opening frames while cutting wasted bytes and TTFF 4× on EOF-`moov` MP4s.
 const INITIAL_OPEN_RANGE_CHUNK_BYTES: usize = 512 * 1024;
-/// Maximum byte window requested per upstream `Range` call (2 MiB).
-const MAX_RANGE_CHUNK_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum byte window requested per upstream `Range` call (8 MiB).
+const MAX_RANGE_CHUNK_BYTES: usize = 8 * 1024 * 1024;
 /// Maximum sample-aligned window for `cbc1`/`cbcs` Range or streaming decryption
 /// (lets a 2 MiB window expand across boundary IDR frames without buffering whole files).
 const MAX_CBC_ALIGNED_WINDOW_BYTES: usize = MAX_RANGE_CHUNK_BYTES + 4 * 1024 * 1024;
@@ -1662,7 +1662,7 @@ const MAX_FULL_FALLBACK_BYTES: usize = 64 * 1024 * 1024;
 const MIN_OPEN_ENDED_SLICE_HIT_BYTES: usize = 64 * 1024;
 /// Default bounded LRU budget for direct-media head/tail/small range chunks.
 const RANGE_CACHE_DEFAULT_ITEMS: usize = 32;
-const RANGE_CACHE_DEFAULT_BYTES: usize = 8 * 1024 * 1024;
+const RANGE_CACHE_DEFAULT_BYTES: usize = 32 * 1024 * 1024;
 /// Sliding block size & bounded LRU budget for recent direct-media stream windows
 /// (absorbs iOS/Linux native player playback-rate re-anchor and short replay ranges
 /// without evicting pinned head/tail `moov` chunks from `RANGE_CACHE`).
