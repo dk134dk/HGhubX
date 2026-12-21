@@ -36,6 +36,7 @@ import { requestAndroidNotificationPermission } from "../playback/mediaSession";
 import { isNativePipSupported } from "../playback/nativePip";
 import { PictureEnhanceSetting } from "../playback/PictureEnhanceSetting";
 import SkipIntroOutroSetting from "./SkipIntroOutroSetting";
+import DanmakuSettings from "../danmaku/DanmakuSettings";
 import IdleControlsSetting from "./IdleControlsSetting";
 import SeekSensitivitySetting from "./SeekSensitivitySetting";
 import KeyboardSeekSetting from "./KeyboardSeekSetting";
@@ -102,7 +103,7 @@ function SettingsOptionPicker({
 }) {
   if (isMobile) {
     return (
-      <div role="group" aria-label={ariaLabel} className="w-full flex flex-wrap gap-2">
+      <div role="group" aria-label={ariaLabel} className="ios-option-grid w-full" data-count={options.length}>
         {options.map((opt) => (
           <Button
             key={opt.key}
@@ -110,7 +111,7 @@ function SettingsOptionPicker({
             disabled={opt.disabled}
             aria-pressed={opt.active}
             onClick={opt.onSelect}
-            className="ios-filter-pill is-toolbar-action min-h-11 px-3.5 text-[13px] whitespace-nowrap"
+            className="ios-filter-pill is-toolbar-action w-full justify-center min-w-0 min-h-11 px-2.5 text-[13px] whitespace-nowrap"
           >
             {opt.label}
           </Button>
@@ -885,6 +886,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             {isMobile && <SeekSensitivitySetting />}
             {!isMobile && <KeyboardSeekSetting />}
             <SkipIntroOutroSetting />
+            <DanmakuSettings />
             <div className="ios-settings-row">
               <span className="ios-setting-icon" aria-hidden="true"><IFilter size={16} /></span>
               <div className="flex-1 min-w-0">
@@ -1348,6 +1350,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           try {
             const res = await api.clearCache();
             clearFavoriteSnapshots();
+            window.dispatchEvent(new Event("hg:home-cache-clear"));
             await readCache();
             setClearOpen(false);
             toast(

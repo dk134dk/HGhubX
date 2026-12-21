@@ -52,6 +52,7 @@ export function buildSourceBackupMeta(
     if (!installed.has(id)) continue;
     entries[id] = {
       pinned: entry.pinned,
+      archived: entry.archived,
       alias: entry.alias,
       note: entry.note,
       groupId: entry.groupId,
@@ -103,6 +104,7 @@ export function parseSourceBackup(raw: string): ParsedSourceBackup | null {
   const entries: Record<string, SourceOrganizationEntry> = {};
   for (const [id, entry] of Object.entries(meta.entries)) {
     if (!id || !isRecord(entry) || typeof entry.pinned !== "boolean"
+      || !(entry.archived === undefined || typeof entry.archived === "boolean")
       || typeof entry.alias !== "string" || entry.alias.length > SOURCE_ALIAS_LIMIT
       || typeof entry.note !== "string" || entry.note.length > SOURCE_NOTE_LIMIT
       || !(entry.groupId === null || (typeof entry.groupId === "string" && groupIds.has(entry.groupId)))) {
@@ -110,6 +112,7 @@ export function parseSourceBackup(raw: string): ParsedSourceBackup | null {
     }
     entries[id] = {
       pinned: entry.pinned,
+      archived: entry.archived === true,
       alias: entry.alias,
       note: entry.note,
       groupId: entry.groupId as string | null,
@@ -168,6 +171,7 @@ export function mergeSourceBackupOrganization(
     if (!applicableIds.has(id)) continue;
     next = updateOrganizationEntry(next, id, {
       pinned: entry.pinned,
+      archived: entry.archived,
       alias: entry.alias,
       note: entry.note,
       groupId: entry.groupId ? (mappedGroupIds.get(entry.groupId) ?? null) : null,
