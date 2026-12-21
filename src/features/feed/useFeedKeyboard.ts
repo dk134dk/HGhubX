@@ -47,16 +47,22 @@ export type FeedKeyboardArgs = {
   setTheater: Dispatch<SetStateAction<boolean>>;
   togglePlayback: () => void;
   stepDir: (dir: number) => void;
+  /** 桌面端方向键快进/回退步长秒数（设置可自定义，默认 5）。 */
+  keyboardSeekSecs: number;
   onLike: () => Promise<void>;
   onFav: () => Promise<void>;
   toast: (msg: string, icon?: Toast["icon"], tag?: string) => void;
 };
 
-const SEEK_STEP_SECS = 5;
 const VOLUME_STEP = 0.1;
 
 function isEditableElement(el: HTMLElement | null): boolean {
   if (!el) return false;
+  // 进度条是 range 输入框：点击后焦点落在这里，方向键仍应快进/快退，
+  // 不能当作打字状态跳过（否则必须再点一次视频窗口才生效）。
+  if (el.tagName === "INPUT" && el.getAttribute("type") === "range" && el.hasAttribute("data-seek-input")) {
+    return false;
+  }
   if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable) {
     return true;
   }
@@ -138,7 +144,8 @@ export function useFeedKeyboard(args: FeedKeyboardArgs) {
         if (!s.canPlay || target?.closest?.('[role="slider"], [role="tablist"]')) return;
         e.preventDefault();
         e.stopPropagation();
-        const delta = key === "ArrowLeft" ? -SEEK_STEP_SECS : SEEK_STEP_SECS;
+        const step = s.keyboardSeekSecs;
+        const delta = key === "ArrowLeft" ? -step : step;
         const video = s.videoRef.current?.el();
         const current = video && Number.isFinite(video.currentTime)
           ? video.currentTime
@@ -149,15 +156,23 @@ export function useFeedKeyboard(args: FeedKeyboardArgs) {
         s.videoRef.current?.seek(next, "keyboard_shortcut");
         s.playbackClock.publish(next);
         s.toast(
-          delta < 0 ? tr("feed.rewindS", SEEK_STEP_SECS) : tr("feed.forwardS", SEEK_STEP_SECS),
+          delta < 0 ? tr("feed.rewindS", step) : tr("feed.forwardS", step),
           "info",
           "playback-hint",
         );
         return;
       }
 
-      if (e.shiftKey && (key === "ArrowUp" || key === "ArrowDown")) {
-        if (!s.isDesktop || !s.canPlay) return;
+      // 上下键调音量，Shift+上下键切上一个/下一个（桌面端）；移动端外接键盘保持上下键切换。
+      if (key === "ArrowUp" || key === "ArrowDown") {
+        const step = key === "ArrowDown" ? 1 : -1;
+        if (e.shiftKey || !s.isDesktop) {
+          if (e.repeat || s.panel) return;
+          e.preventDefault();
+          s.stepDir(step);
+          return;
+        }
+        if (!s.canPlay) return;
         e.preventDefault();
         e.stopPropagation();
         const delta = key === "ArrowUp" ? VOLUME_STEP : -VOLUME_STEP;
@@ -170,13 +185,6 @@ export function useFeedKeyboard(args: FeedKeyboardArgs) {
       }
 
       if (e.repeat) return;
-
-      if (key === "ArrowDown" || key === "ArrowUp") {
-        if (s.panel) return;
-        e.preventDefault();
-        s.stepDir(key === "ArrowDown" ? 1 : -1);
-        return;
-      }
 
       if (key === " ") {
         if (!s.canPlay || target?.closest?.('button, summary, [role="button"], a[href], select, [role="switch"], [role="menuitemradio"]')) {

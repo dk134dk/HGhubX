@@ -170,7 +170,7 @@ function DesktopSeekBar({
           <strong>{formatClock(seek.time)}</strong><span> / {formatClock(duration)}</span>
         </span>
       )}
-      <Input aria-label={tr("player.playbackProgress")} type="range" {...seek.inputProps} />
+      <Input aria-label={tr("player.playbackProgress")} type="range" data-seek-input {...seek.inputProps} />
     </div>
   );
 }

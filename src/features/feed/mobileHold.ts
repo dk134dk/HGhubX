@@ -1,6 +1,14 @@
+import {
+  normalizeSeekSensitivitySecs,
+  seekExpansionMultiplier,
+  SEEK_EXPANSION_FULL_MS,
+  SEEK_EXPANSION_START_MS,
+} from "../../shared/model/seekSensitivity";
+
 export const HOLD_DELAY_MS = 280;
 export const DOUBLE_TAP_MS = 230;
 export const TAP_JUMP_SECS = 10;
+export const SCRUB_DEADZONE_PX = 14;
 export const HOLD_SPEED_STEPS = [1.5, 2, 2.5, 3] as const;
 const HOLD_SPEED_NOTCH_PX = 28;
 const SPEED_REVERSAL_SLOP_PX = 6;
@@ -50,6 +58,36 @@ export function getGestureZone(x: number, width: number): GestureZone {
 export function clampGestureSeek(time: number, duration: number) {
   // The player treats the last 0.3s as an ended fallback; side taps must not directly trigger it.
   return Math.max(0, Math.min(duration - 0.4, time));
+}
+
+/**
+ * Horizontal scrub target, driven by the 「快进/回退灵敏度」 base step
+ * (`sensitivitySecs`). A quick swipe jumps exactly that many seconds in the
+ * swipe direction, regardless of distance. Holding the scrub expands the
+ * jump smoothly: expansion starts after SEEK_EXPANSION_START_MS, is full at
+ * SEEK_EXPANSION_FULL_MS, and the full multiplier comes from how far the
+ * finger travelled (see seekExpansionMultiplier, up to 10x at full width).
+ * Moving back shrinks the target again; returning inside the deadzone
+ * previews the start point so releasing there cancels. The expanded jump is
+ * capped at a third of the duration (never below the base step itself) so a
+ * short clip cannot be skipped away in one hold. There is deliberately no
+ * linear displacement-to-duration mapping here; absolute positioning stays
+ * with the bottom progress bar.
+ */
+export function resolveGestureScrubTarget({ base, dx, width, duration, sensitivitySecs, heldMs }: {
+  base: number; dx: number; width: number; duration: number; sensitivitySecs: number; heldMs: number;
+}): number {
+  if (Math.abs(dx) <= SCRUB_DEADZONE_PX) return clampGestureSeek(base, duration);
+  const step = normalizeSeekSensitivitySecs(sensitivitySecs);
+  const ratio = width > 0 ? Math.abs(dx) / width : 0;
+  const fullMultiplier = seekExpansionMultiplier(ratio);
+  const t = Math.max(0, Math.min(1,
+    (heldMs - SEEK_EXPANSION_START_MS) / (SEEK_EXPANSION_FULL_MS - SEEK_EXPANSION_START_MS)));
+  const eased = t * t * (3 - 2 * t);
+  const multiplier = 1 + (fullMultiplier - 1) * eased;
+  const cap = Math.max(step, duration / 3);
+  const offset = Math.min(step * multiplier, cap);
+  return clampGestureSeek(base + Math.sign(dx) * offset, duration);
 }
 
 export function initialHoldSpeedStep(baseRate: number): number {
