@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, type
 import { Button, SegmentedControl } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import type { Episode, Post, VideoCard } from "../../shared/api/types";
+import { buildCardOpenPage } from "../../shared/model/cardOpen";
 import { usePreferences, useSourceState, useToast, type PageInput, type Toast } from "../../shared/model/store";
 import { openLinePicker } from "../../shared/model/quickOverlays";
 import { exitDesktopMiniPip, isDesktopMiniPipActive, useDesktopMiniPip } from "../../shared/model/desktopMiniPip";
@@ -21,6 +22,7 @@ import {
   type PlaybackClock,
   type VideoHandle,
 } from "../playback";
+import type { VideoFit } from "../playback/videoFit";
 import { nextQuickRate } from "../playback/playbackRates";
 import { DanmakuQuickPanel } from "../danmaku/DanmakuQuickPanel";
 import type { DanmakuController } from "../danmaku/useDanmakuSession";
@@ -102,8 +104,8 @@ type Props = {
   quickMenu?: "quality" | "line" | "desktop" | null;
   setQuickMenu?: Dispatch<SetStateAction<"quality" | "line" | "desktop" | null>>;
   onScrubbingChange?: (scrubbing: boolean) => void;
-  portraitFit: "contain" | "cover";
-  setPortraitFit: Dispatch<SetStateAction<"contain" | "cover">>;
+  videoFit: VideoFit;
+  onVideoFit: (fit: VideoFit) => void;
   playKey: string;
   curId: number;
   curEp: number;
@@ -158,7 +160,7 @@ export function FeedPlayerShellChrome({
   muted, setMuted, volume, setVolume, swipeEp, setSwipeEp, preferHevc, setPreferHevc, hasHevc = false, hasQuality = true,
   qualityPlan, qualityOptions: rawQualityOptions, activeQuality: rawActiveQuality = null, qualityMode: rawQualityMode, qualityPillLabel: rawQualityPillLabel,
   onSelectQuality, onLineSwitched, quickMenu = null, setQuickMenu,
-  onScrubbingChange, portraitFit, setPortraitFit,
+  onScrubbingChange, videoFit, onVideoFit,
   playKey, curId, curEp, kind, meta, liked = false, collected = false, likePending = false, collectPending = false, onLike, onFav, likeCount, collectCount, episodes, related,
   follows, followPending, post, articleHtml, panel, setPanel, onSeatedDetailChange,
   scrubbing: isScrubbing, scrubPreview, scrub = null, barPct = null, onBarDown, onBarMove, onBarUp,
@@ -318,7 +320,7 @@ export function FeedPlayerShellChrome({
       related={capabilities.detail.related ? related : []} following={follows.includes(meta.authorId)} followPending={followPending}
       onFollow={() => void onFollow()} onTag={openTag} onBlockTag={tag => openTagMenu([tag])} onClose={onClose}
       onAuthor={() => { if (capabilities.catalog.authors && meta.authorId > 0) { closePanels(); pushPage({ kind: "user", id: meta.authorId, name: meta.author }); } }}
-      onRelated={(video, visible) => { closePanels(); pushPage({ kind: "feed", videoIds: visible.map(item => item.id), index: visible.findIndex(item => item.id === video.id), title: tr("feed.relatedVideos") }); }} />
+      onRelated={(video, visible) => { closePanels(); pushPage(buildCardOpenPage(video, visible, tr("feed.relatedVideos"))); }} />
   );
 
   return (
@@ -326,6 +328,7 @@ export function FeedPlayerShellChrome({
       {/* 桌面控制条 */}
       {isDesktop && !playbackDisabled && (
         <PlayerControls
+          videoFit={videoFit} onVideoFit={onVideoFit}
           paused={paused} duration={duration} rate={rate}
           clock={playbackClock}
           muted={muted} volume={volume} theater={theater} fullscreen={fullscreen}
@@ -672,8 +675,7 @@ export function FeedPlayerShellChrome({
               rate={effRate} onRate={(value) => { onUnlockSpeed(); setRate(value); videoRef.current?.rate(value); }}
               preferHevc={preferHevc} onPreferHevc={setPreferHevc}
               qualityOptions={qualityOptions} activeQualityId={activeQuality?.id ?? null} onSelectQuality={onSelectQuality}
-              portraitFit={portraitFit} onPortraitFit={setPortraitFit}
-              showPortraitFit={!fs && !vpLandscape && !duoSeatedActive}
+              videoFit={videoFit} onVideoFit={onVideoFit}
               hasMedia={hasMedia}
               playbackDisabled={playbackDisabled}
               muted={muted} onToggleMuted={() => setMuted(value => !value)}
