@@ -49,6 +49,8 @@ import {
 } from "./accountData";
 import type { LanSourceLibraryBucket } from "../lan/types";
 import { normalizeHiddenPlaybackButtons, type PlaybackButton } from "./playbackControls";
+import { DEFAULT_SEEK_SENSITIVITY_SECS, normalizeSeekSensitivitySecs } from "./seekSensitivity";
+import { DEFAULT_KEYBOARD_SEEK_SECS, normalizeKeyboardSeekSecs } from "./keyboardSeek";
 import { runSilentSourceUpdate } from "./sourceAutoUpdate";
 import { tr } from "../i18n";
 
@@ -170,6 +172,10 @@ type Persist = GuestData & {
   skipIntroSecs: number;
   /** Seconds before episode end to auto-advance to next episode (0 = off, max 600). */
   skipOutroSecs: number;
+  /** 「快进/回退灵敏度」基准秒数：移动端快速横滑固定跳该秒数，按住展开以它为基准。 */
+  seekSensitivitySecs: number;
+  /** 桌面端方向键快进/回退步长秒数（1–120，默认 5）。 */
+  keyboardSeekSecs: number;
   /** Filter short ad blocks inserted into VOD HLS playlists (off by default). */
   hlsAdFilter: boolean;
   /** Mobile long-press left-half slow motion (0.5x); default false = whole-screen fast hold. */
@@ -186,7 +192,7 @@ const DEFAULTS: Persist = {
   muted: true, muteOnStartup: true, volume: 0.7, searchHist: [], swipeEp: true, preferHevc: true,
   balanceVolume: false, fsIdleSecs: 3, startupTab: "home", ambientGlow: false, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
-  skipIntroSecs: 0, skipOutroSecs: 0, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [], oledGuard: false,
+  skipIntroSecs: 0, skipOutroSecs: 0, seekSensitivitySecs: DEFAULT_SEEK_SENSITIVITY_SECS, keyboardSeekSecs: DEFAULT_KEYBOARD_SEEK_SECS, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [], oledGuard: false,
 };
 
 function clampSkipSecs(raw: unknown): number {
@@ -305,6 +311,8 @@ function loadPersistWithMeta(): LoadedPersist {
     const enhanceStrength = normalizeEnhanceStrength(p.enhanceStrength) ?? "standard";
     const skipIntroSecs = clampSkipSecs(p.skipIntroSecs);
     const skipOutroSecs = clampSkipSecs(p.skipOutroSecs);
+    const seekSensitivitySecs = normalizeSeekSensitivitySecs(p.seekSensitivitySecs);
+    const keyboardSeekSecs = normalizeKeyboardSeekSecs(p.keyboardSeekSecs);
     const hlsAdFilter = p.hlsAdFilter === true;
     const holdSlowEnabled = p.holdSlowEnabled === true;
     const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);
@@ -337,6 +345,8 @@ function loadPersistWithMeta(): LoadedPersist {
       enhanceStrength,
       skipIntroSecs,
       skipOutroSecs,
+      seekSensitivitySecs,
+      keyboardSeekSecs,
       hlsAdFilter,
       holdSlowEnabled,
       hiddenPlaybackButtons,
@@ -474,6 +484,8 @@ type Store = {
   enhanceStrength: EnhanceStrength; setEnhanceStrength: (strength: EnhanceStrength) => void;
   skipIntroSecs: number; setSkipIntroSecs: (secs: number) => void;
   skipOutroSecs: number; setSkipOutroSecs: (secs: number) => void;
+  seekSensitivitySecs: number; setSeekSensitivitySecs: (secs: number) => void;
+  keyboardSeekSecs: number; setKeyboardSeekSecs: (secs: number) => void;
   hlsAdFilter: boolean; setHlsAdFilter: (on: boolean) => void;
   holdSlowEnabled: boolean; setHoldSlowEnabled: (on: boolean) => void;
   hiddenPlaybackButtons: PlaybackButton[]; setHiddenPlaybackButtons: (buttons: PlaybackButton[]) => void;
@@ -610,6 +622,8 @@ export type PreferencesState = Pick<
   | "enhanceStrength" | "setEnhanceStrength"
   | "skipIntroSecs" | "setSkipIntroSecs"
   | "skipOutroSecs" | "setSkipOutroSecs"
+  | "seekSensitivitySecs" | "setSeekSensitivitySecs"
+  | "keyboardSeekSecs" | "setKeyboardSeekSecs"
   | "hlsAdFilter" | "setHlsAdFilter"
   | "holdSlowEnabled" | "setHoldSlowEnabled"
   | "hiddenPlaybackButtons" | "setHiddenPlaybackButtons"
@@ -1489,6 +1503,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setSkipOutroSecs = useCallback((secs: number) => {
     setP((s) => ({ ...s, skipOutroSecs: clampSkipSecs(secs) }));
   }, []);
+  const setSeekSensitivitySecs = useCallback((secs: number) => {
+    setP((s) => ({ ...s, seekSensitivitySecs: normalizeSeekSensitivitySecs(secs) }));
+  }, []);
+  const setKeyboardSeekSecs = useCallback((secs: number) => {
+    setP((s) => ({ ...s, keyboardSeekSecs: normalizeKeyboardSeekSecs(secs) }));
+  }, []);
   const setHlsAdFilter = useCallback((on: boolean) => {
     setP((s) => ({ ...s, hlsAdFilter: on }));
     // Rust 侧不持久化该开关，默认关闭；把手势之外的每次变更都同步到媒体层。
@@ -1590,6 +1610,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     enhanceStrength: p.enhanceStrength, setEnhanceStrength,
     skipIntroSecs: p.skipIntroSecs, setSkipIntroSecs,
     skipOutroSecs: p.skipOutroSecs, setSkipOutroSecs,
+    seekSensitivitySecs: p.seekSensitivitySecs, setSeekSensitivitySecs,
+    keyboardSeekSecs: p.keyboardSeekSecs, setKeyboardSeekSecs,
     hlsAdFilter: p.hlsAdFilter, setHlsAdFilter,
     holdSlowEnabled: p.holdSlowEnabled, setHoldSlowEnabled,
     hiddenPlaybackButtons: p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
@@ -1621,6 +1643,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     p.enhanceStrength, setEnhanceStrength,
     p.skipIntroSecs, setSkipIntroSecs,
     p.skipOutroSecs, setSkipOutroSecs,
+    p.seekSensitivitySecs, setSeekSensitivitySecs,
+    p.keyboardSeekSecs, setKeyboardSeekSecs,
     p.hlsAdFilter, setHlsAdFilter,
     p.holdSlowEnabled, setHoldSlowEnabled,
     p.hiddenPlaybackButtons, setHiddenPlaybackButtons,

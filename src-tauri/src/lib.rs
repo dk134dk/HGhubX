@@ -1106,6 +1106,7 @@ pub fn run() {
             source::commands::source_remove_many,
             source::commands::source_set_allow_untrusted,
             source::commands::source_create_share_link,
+            source::commands::source_export_backup,
             source::commands::source_check_update,
             source::commands::source_test,
             source::commands::source_cookie_status,

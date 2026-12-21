@@ -124,6 +124,41 @@ export function saveSourceGroup(state: SourceOrganization, id: string | null, ra
   return { ...state, groups: [...state.groups, { id: `group-${idSuffix}`, name }] };
 }
 
+/** 导入预览里选定的目标分组：保持现状 / 不分组 / 已有分组 / 新建分组。 */
+export type ImportGroupTarget =
+  | { kind: "keep" }
+  | { kind: "none" }
+  | { kind: "group"; groupId: string }
+  | { kind: "new"; name: string };
+
+/**
+ * 把导入成功的源归入选定分组。新建分组延迟到导入成功后与分配在同一次
+ * 更新里完成，取消导入不会留下空组；重名/空名由 saveSourceGroup 抛错。
+ */
+export function applyImportGroupTarget(
+  state: SourceOrganization,
+  ids: readonly string[],
+  target: ImportGroupTarget,
+): SourceOrganization {
+  if (!ids.length || target.kind === "keep") return state;
+  if (target.kind === "none") {
+    let next = state;
+    for (const id of ids) {
+      if (id) next = updateOrganizationEntry(next, id, { groupId: null });
+    }
+    return next;
+  }
+  if (target.kind === "group") {
+    if (!state.groups.some(group => group.id === target.groupId)) {
+      throw new SourceOrganizationInputError(tr("settings.theSelectedGroupNoLongerExists"));
+    }
+    return assignSourcesToGroup(state, ids, target.groupId);
+  }
+  const withGroup = saveSourceGroup(state, null, target.name);
+  const created = withGroup.groups[withGroup.groups.length - 1];
+  return assignSourcesToGroup(withGroup, ids, created.id);
+}
+
 export function deleteSourceGroup(state: SourceOrganization, id: string): SourceOrganization {
   const entries = new Map(state.entries);
   for (const [sourceId, entry] of entries) {

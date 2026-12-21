@@ -278,11 +278,12 @@ export default function Feed({
   } = useFeedTouchGestures({
     videoRef, pinchRef, zoomStageRef, playbackClock, isDesktop, active, controlsLocked, setControlsLocked, showHoldGuide, rate,
     rotated, fs, clean, setClean, idle, autoIdle: phase !== "visible", setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap: episodeState.setEpMap,
-    episodesLength: episodes.length, go, dragFeed, settleDrag, duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
+    episodesLength: episodes.length, go, dragFeed, settleDrag, duration, seekSensitivitySecs: prefs.seekSensitivitySecs, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
     holdEnabled: !isDesktop && allowed && !panel && !tagMenu && !searching && orientTransition === "idle",
   });
   const landscapeGestures = useLandscapeGestures({
     enabled: active && ((!isDesktop && fs && (rotated || vpLandscape)) || fullscreen) && !controlsLocked && !panel && !quickMenu && !tagMenu && !searching && !shortcutsOpen && !showHoldGuide && holdSpeed === 0 && orientTransition === "idle",
+    brightnessOverrideActive: active && !isDesktop && fs && (rotated || vpLandscape),
     rotated, isDesktop, volume, muted, setVolume, setMuted, onWake: wake, touchHandlers: { onDown, onMove, onUp },
   });
   const pauseEpisodeHintVisible = !isDesktop && fs && active && kind === "video" && paused && !err && !scrubbing && !controlsLocked && episodes.length > 1;
@@ -322,7 +323,7 @@ export default function Feed({
     canSearch: capabilities.search, canComments: capabilities.detail.comments, canEpisodes: capabilities.detail.episodes,
     panel, setPanel, closePanels, setSearching, videoRef, playbackClock, duration, effRate, setRate, onUnlockSpeed: unlockSpeed,
     muted, setMuted, volume, setVolume, fs, landscapeVideo, toggleFull, enterFs, exitFs, setTheater,
-    togglePlayback, stepDir, onLike, onFav, toast,
+    togglePlayback, stepDir, onLike, onFav, toast, keyboardSeekSecs: prefs.keyboardSeekSecs,
   });
 
   useMediaSession({
@@ -452,7 +453,8 @@ export default function Feed({
                 {isActive ? (
                   <div data-playback-surface="" data-mobile-hold-target={!isDesktop || undefined}
                     className="absolute inset-0" style={{ touchAction: !isDesktop || fs || swipeEp ? "none" : "pan-y" }}
-                    {...landscapeGestures.surfaceProps}>
+                    {...landscapeGestures.surfaceProps}
+                    onDoubleClick={() => { if (isDesktop) toggleFull(); }}>
                     {keepVideoSurface && (
                       /* 老 WebView 不认识 inset 简写；四边写法保证缩放舞台铺满（#138）。 */
                       <div ref={zoomStageRef} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, transform: isDesktop || (activeZoom.s === 1 && activeZoom.x === 0 && activeZoom.y === 0) ? undefined : `translate3d(${activeZoom.x}px, ${activeZoom.y}px, 0) scale(${activeZoom.s})`, transformOrigin: "center center", transition: isDesktop || pinchRef.current || zoom.g ? "none" : "transform .18s ease-out" }}>
@@ -492,7 +494,7 @@ export default function Feed({
                           }} />
                       </div>
                     )}
-                    <LandscapeBrightnessOverlay brightness={landscapeGestures.brightness} />
+                    <LandscapeBrightnessOverlay brightness={landscapeGestures.overlayBrightness} />
                     {!playUrl && (
                       <div className="absolute inset-0 pointer-events-none">
                         {(!filtering || checked[itemTagKey] || itemTagKey in tagsByKey) &&

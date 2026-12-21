@@ -4,7 +4,8 @@ use super::manifest::{
     decode_package_input, decode_share_bundle_entry,
     encode_share_bundle_chunks_from_raw_with_progress, encode_share_code_from_raw_json,
     semver_gt, validate_package, DecodedShareBundle, ShareBundleIndex, SourceCapabilities,
-    SourcePackage, MAX_IMPORT_PAYLOAD_BYTES, MAX_SHARE_BUNDLE_SOURCES, SHARE_BUNDLE_PREFIX,
+    SourcePackage, MAX_IMPORT_PAYLOAD_BYTES, MAX_SHARE_BUNDLE_JSON_BYTES,
+    MAX_SHARE_BUNDLE_SOURCES, SHARE_BUNDLE_PREFIX,
     SHARE_CODE_PREFIX,
 };
 use super::runtime::{
@@ -1294,6 +1295,161 @@ pub async fn source_create_share_link(
     super::share_link::upload_share_chunks(&app, chunks, total_sources).await
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceBackupExport {
+    pub filename: String,
+    pub path: Option<String>,
+    /// 原生分享/定位已处理文件时为空，避免把整份备份再经 IPC 回传。
+    pub content: String,
+    pub source_count: usize,
+    pub active_source_id: Option<String>,
+    pub native_opened: bool,
+    pub native_outcome: Option<String>,
+    pub native_error: Option<String>,
+}
+
+fn source_backup_filename() -> String {
+    let stamp = crate::logging::utc_timestamp().unwrap_or_default();
+    let digits: String = stamp.bytes().filter(u8::is_ascii_digit).map(char::from).collect();
+    if digits.len() >= 14 {
+        format!(
+            "hghubx-sources-backup-{}-{}.json",
+            &digits[..8],
+            &digits[8..14]
+        )
+    } else {
+        "hghubx-sources-backup.json".into()
+    }
+}
+
+/// 导出全部已安装源与分组备份：文件是与 bundle 导入兼容的 JSON
+/// （`bundleVersion` + `sources` 为源包原样），`backup` 为前端组装的
+/// `hghubxBackup` 段（分组/归属/置顶/别名/备注/激活源）原样嵌入。
+/// 不上传任何分享服务；`reveal=true` 时走原生分享/定位（桌面/iOS/HarmonyOS），
+/// Android 由前端经 shareFile 桥分享返回的 path。
+#[tauri::command]
+pub async fn source_export_backup(
+    app: tauri::AppHandle,
+    backup: Value,
+    reveal: Option<bool>,
+    title: Option<String>,
+) -> Result<SourceBackupExport, String> {
+    use tauri::Manager;
+    let store = store_arc();
+    let snapshot = store.snapshot();
+    let ids: Vec<String> = snapshot.sources.iter().map(|s| s.id.clone()).collect();
+    let source_count = ids.len();
+    let active_source_id = snapshot.active_source_id.clone();
+    let filename = source_backup_filename();
+    let app_io = app.clone();
+    let filename_io = filename.clone();
+    let (content, saved) = tokio::task::spawn_blocking(move || -> Result<(String, Option<std::path::PathBuf>), String> {
+        let raw_list = if ids.is_empty() {
+            Vec::new()
+        } else {
+            store.read_package_json_bytes_for_share(&ids, |_, _, _| {})?
+        };
+        let mut content = String::with_capacity(
+            raw_list.iter().map(|raw| raw.len() + 1).sum::<usize>() + 4096,
+        );
+        content.push_str("{\"bundleVersion\":1,\"sources\":[");
+        for (index, raw) in raw_list.iter().enumerate() {
+            if index > 0 {
+                content.push(',');
+            }
+            content.push_str(
+                std::str::from_utf8(raw)
+                    .map_err(|_| crate::i18n_err::key("error.sourceImportFailed"))?,
+            );
+        }
+        content.push_str("],\"hghubxBackup\":");
+        content.push_str(&backup.to_string());
+        content.push('}');
+        if content.len() > MAX_SHARE_BUNDLE_JSON_BYTES {
+            return Err(crate::i18n_err::key("error.sourceBackupTooLarge"));
+        }
+        let fallback_dir = app_io
+            .path()
+            .app_cache_dir()
+            .unwrap_or_else(|_| std::env::temp_dir());
+        let saved = crate::playback_log::write_export_file(
+            &app_io,
+            &fallback_dir,
+            &filename_io,
+            &content,
+        );
+        // 移动端导出落在应用缓存 exports 目录，只保留最新一份备份文件。
+        if let Some(path) = &saved {
+            if let Some(dir) = path.parent() {
+                if dir.file_name().is_some_and(|name| name == "exports") {
+                    if let Ok(entries) = std::fs::read_dir(dir) {
+                        for entry in entries.flatten() {
+                            let candidate = entry.path();
+                            let is_old_backup = candidate != *path
+                                && candidate
+                                    .file_name()
+                                    .and_then(|name| name.to_str())
+                                    .is_some_and(|name| {
+                                        name.starts_with("hghubx-sources-backup-")
+                                            && name.ends_with(".json")
+                                    });
+                            if is_old_backup {
+                                let _ = std::fs::remove_file(candidate);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok((content, saved))
+    })
+    .await
+    .map_err(|e| crate::i18n_err::fmt1("error.sourceStoreIoFailed", e))??;
+
+    let (native_opened, native_outcome, native_error) = if reveal.unwrap_or(false) {
+        match saved.as_deref() {
+            Some(path) => {
+                let res = crate::playback_log::reveal_or_open_export(
+                    &app,
+                    path,
+                    &filename,
+                    title.as_deref().unwrap_or("HGhubX Sources Backup"),
+                )
+                .await;
+                let err = if !res.opened && res.outcome == "failed" {
+                    res.detail.clone()
+                } else {
+                    None
+                };
+                (res.opened, Some(res.outcome), err)
+            }
+            None => (
+                false,
+                Some("failed".into()),
+                Some("error.logWriteTempExportFailed".into()),
+            ),
+        }
+    } else {
+        (false, None, None)
+    };
+    let ipc_content = if native_opened || native_outcome.as_deref() == Some("cancelled") {
+        String::new()
+    } else {
+        content
+    };
+    Ok(SourceBackupExport {
+        filename,
+        path: saved.map(|p| p.to_string_lossy().into_owned()),
+        content: ipc_content,
+        source_count,
+        active_source_id,
+        native_opened,
+        native_outcome,
+        native_error,
+    })
+}
+
 #[tauri::command]
 pub async fn source_check_update(id: String) -> Result<SourceUpdateOutcome, String> {
     let store = store_arc();
@@ -2164,7 +2320,24 @@ pub(crate) async fn invoke_active(
     auth_token: Option<String>,
     base_override: Option<String>,
 ) -> Result<Value, String> {
-    let interactive = matches!(method, "register" | "authSendCode" | "authCaptcha");
+    // Content methods must also be allowed to surface the interactive
+    // (visible WebView) verification flow: WAF interstitials such as
+    // SafeLine never complete inside the hidden WebView, so without this
+    // home/category/search/detail fetches can only time out or fail with
+    // NeedsVerification and the challenge UI never appears. Repeated
+    // pop-ups after a user abort are suppressed by the abort cooldown in
+    // browser_fetch::execute_inner.
+    let interactive = matches!(
+        method,
+        "register"
+            | "authSendCode"
+            | "authCaptcha"
+            | "home"
+            | "category"
+            | "search"
+            | "detail"
+            | "playback"
+    );
     invoke_active_with_interaction(method, input, auth_token, base_override, interactive).await
 }
 

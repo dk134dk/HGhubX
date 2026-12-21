@@ -38,6 +38,8 @@ import { PictureEnhanceSetting } from "../playback/PictureEnhanceSetting";
 import SkipIntroOutroSetting from "./SkipIntroOutroSetting";
 import DanmakuSettings from "../danmaku/DanmakuSettings";
 import IdleControlsSetting from "./IdleControlsSetting";
+import SeekSensitivitySetting from "./SeekSensitivitySetting";
+import KeyboardSeekSetting from "./KeyboardSeekSetting";
 import PlaybackControlSettings from "./PlaybackControlSettings";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { IBack, IBoltF, IBroom, IChevR, ICompress, IDesignSpec, IFileText, IFilm, IFilter, IGlobe, IHeadphones, IHeart, IHome, IInfo, ILayers, ILink, ILockF, IMoon, IPalette, IPip, IRefresh, ISearch, ISettings, IShare, ISpark, ISun, ISwatchBook, IVol, IVolMute } from "../../shared/ui/icons";
@@ -881,6 +883,8 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </div>
               <Toggle desktop on={balanceVolume} onChange={setBalanceVolume} label={tr("settings.balanceVolume")} />
             </div>}
+            {isMobile && <SeekSensitivitySetting />}
+            {!isMobile && <KeyboardSeekSetting />}
             <SkipIntroOutroSetting />
             <DanmakuSettings />
             <div className="ios-settings-row">

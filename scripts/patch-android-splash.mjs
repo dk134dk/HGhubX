@@ -649,6 +649,13 @@ class MainActivity : TauriActivity() {
   private var webViewKeptResumedForBrowserFetch = false
   private var webViewTimersPaused = false
   private val mainHandler = Handler(Looper.getMainLooper())
+  @Volatile private var pendingScreenBrightness = -1f
+  private val applyScreenBrightness = Runnable {
+    if (isFinishing || isDestroyed) return@Runnable
+    val attrs = window.attributes
+    attrs.screenBrightness = pendingScreenBrightness
+    window.attributes = attrs
+  }
   private var bgResumeToken = 0
   private val mediaDispatcherToken = Any()
   private lateinit var pipHelper: PictureInPictureHelper
@@ -1220,6 +1227,26 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface
+    fun setScreenBrightness(value: Float) {
+      if (isFinishing || isDestroyed || value.isNaN()) return
+      // 负数恢复跟随系统；0..1 为本窗口覆盖值，可高于系统亮度。
+      pendingScreenBrightness = if (value < 0f) -1f else value.coerceIn(0f, 1f)
+      // JavascriptInterface 在桥线程回调；合并高频拖动调用，只保留最新值上 UI 线程。
+      mainHandler.removeCallbacks(applyScreenBrightness)
+      mainHandler.post(applyScreenBrightness)
+    }
+
+    @JavascriptInterface
+    fun getScreenBrightness(): Float {
+      // 仅用于首次手势播种：返回系统手动亮度（自动亮度时为近似值），失败返回 -1。
+      return try {
+        Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
+      } catch (_: Throwable) {
+        -1f
+      }
+    }
+
+    @JavascriptInterface
     fun updateMediaSession(payloadJson: String) {
       if (isFinishing || isDestroyed) return
       MediaPlaybackService.update(applicationContext, payloadJson)
@@ -1721,6 +1748,14 @@ class MainActivity : TauriActivity() {
     if (isDuplicateInstance) {
       super.onStop()
       return
+    }
+    // 原生兜底：切后台必然恢复跟随系统亮度，即使 WebView 已被挂起。
+    mainHandler.removeCallbacks(applyScreenBrightness)
+    pendingScreenBrightness = -1f
+    if (!isFinishing && !isDestroyed) {
+      val attrs = window.attributes
+      attrs.screenBrightness = -1f
+      window.attributes = attrs
     }
     if (portraitWaitPending || portraitWaiter != null) {
       ++orientationToken
