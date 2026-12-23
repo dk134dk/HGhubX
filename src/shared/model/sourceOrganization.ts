@@ -159,6 +159,16 @@ export function applyImportGroupTarget(
   return assignSourcesToGroup(withGroup, ids, created.id);
 }
 
+/** Move a group one step up (-1) or down (+1); group order is creation order. */
+export function moveSourceGroup(state: SourceOrganization, id: string, dir: -1 | 1): SourceOrganization {
+  const index = state.groups.findIndex(g => g.id === id);
+  const target = index + dir;
+  if (index < 0 || target < 0 || target >= state.groups.length) return state;
+  const groups = [...state.groups];
+  [groups[index], groups[target]] = [groups[target], groups[index]];
+  return { ...state, groups };
+}
+
 export function deleteSourceGroup(state: SourceOrganization, id: string): SourceOrganization {
   const entries = new Map(state.entries);
   for (const [sourceId, entry] of entries) {
