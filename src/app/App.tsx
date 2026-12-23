@@ -1829,7 +1829,8 @@ const TabEffectsBridge = memo(function TabEffectsBridge({
   tabRef.current = tab;
   const topStackKind = stack[stack.length - 1]?.kind;
   const hasBackConsumer = useHasBackConsumer();
-  const canConsumeBack = hasBackConsumer || rootOverlayOpen || incomingHandoffActive || fs || loginOpen || stack.length > 0 || tab !== defaultTab;
+  // Root tabs consume back too: first press prompts, second exits (no detour via home tab).
+  const canConsumeBack = hasBackConsumer || rootOverlayOpen || incomingHandoffActive || fs || loginOpen || stack.length > 0 || platform === "android" || platform === "harmony";
 
   const immediateDarkBar = isMobile && (fs || topStackKind === "feed");
   const homeDarkBar = isMobile && tab === "home" && canHome && stack.length === 0;
@@ -2213,9 +2214,10 @@ const App = memo(function App() {
   }, [platform]);
 
   /* —— 安卓 / 鸿蒙硬件与系统边缘返回 ——
-     层级：面板/弹层 → 全屏 → 登录框 → 页面栈 → 回首页 → 退出/退后台。
+     层级：面板/弹层 → 全屏 → 登录框 → 页面栈 → 根页面两次返回退出/退后台。
      不注册这个监听，Android 会直接 webView.goBack() 或退出，HarmonyOS 则被原生默认拦截吞掉。 */
   const backRef = useRef<() => void>(() => {});
+  const exitConfirmRef = useRef<{ at: number; tab: Tab } | null>(null);
   backRef.current = () => {
     if (runBack()) return;                                  // 最上层弹窗/播放器面板
     if (incomingHandoff && !handoffBusy) { setIncomingHandoff(null); return; }
@@ -2224,8 +2226,17 @@ const App = memo(function App() {
     if (getFullscreenElement()) { void exitDocumentFullscreen().catch(() => {}); return; }
     if (loginOpen) { setLoginOpen(false); return; }
     if (stack.length) { pop(); return; }
-    if (tabRef.current !== defaultTab) { setTab(defaultTab); return; }
-    if (platform === "android") exitApp().catch(() => {});
+    // Root page: stay put on first back and prompt; a second back on the same
+    // tab within 2s exits. Switching tabs restarts the confirmation.
+    const now = Date.now();
+    const pending = exitConfirmRef.current;
+    if (pending && pending.tab === tabRef.current && now - pending.at < 2000) {
+      exitConfirmRef.current = null;
+      if (platform === "android" || platform === "harmony") exitApp().catch(() => {});
+      return;
+    }
+    exitConfirmRef.current = { at: now, tab: tabRef.current };
+    toast(tr("app.pressBackAgainToExit"), "info", "exit-confirm");
   };
 
   useEffect(() => subscribeNativeBack(platform, () => backRef.current()), [platform]);

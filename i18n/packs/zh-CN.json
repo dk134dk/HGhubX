@@ -254,6 +254,7 @@
     "app.maximize": "最大化",
     "app.minimize": "最小化",
     "app.portraitDock": "竖屏最大化",
+    "app.pressBackAgainToExit": "再次返回退出应用",
     "app.proxySettings": "代理设置",
     "app.rankings": "排行榜",
     "app.restore": "还原",
