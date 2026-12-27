@@ -5,6 +5,11 @@ run-name: "Release (win+arm64) · ${{ inputs.tag || github.ref_name }}"
 # 以后同步上游不会冲突。手动触发：tag 留空只出 Artifacts；填 tag（如
 # v3.10.0-dk.2）则把两个产物发布到同名 GitHub Release。
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
   workflow_dispatch:
     inputs:
       tag:
@@ -46,7 +51,15 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
           PRERELEASE: ${{ inputs.prerelease }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            # 自动发版：基础版本取 tauri.conf.json，dk 号 = 已有同基础 tag 最大值 + 1
+            BASE="$(node -p "require('./src-tauri/tauri.conf.json').version.split('-')[0]")"
+            MAXDK="$(git tag -l "v${BASE}-dk.*" | sed -E 's/.*-dk\.//' | sort -n | tail -1)"
+            INPUT_TAG="v${BASE}-dk.$(( ${MAXDK:-0} + 1 ))"
+            echo "自动发版 tag: $INPUT_TAG"
+          fi
           if [[ -n "$INPUT_TAG" ]]; then
             if ! git check-ref-format "refs/tags/$INPUT_TAG"; then
               echo "::error::版本 tag 无效"; exit 1
