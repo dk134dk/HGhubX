@@ -1337,7 +1337,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           </>, clustered);
       case "about":
         return section("about", aboutSummary, () => <>
-            <AppUpdateSettings available={appUpdate} />
+            <AppUpdateSettings available={appUpdate} onOpenAbout={() => setAbout(true)} />
             <Button onClick={() => setAbout(true)} className="ios-settings-row text-left pressable">
               <span className="ios-setting-icon"><IInfo size={16} /></span>
               <div className="flex-1">

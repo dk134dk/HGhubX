@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { APP_VERSION, type UpdateInfo } from "../../shared/api/api";
+import { api, APP_VERSION, type UpdateInfo } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
 import { checkAppUpdate, openAppUpdateDialog } from "../../shared/model/appUpdater";
 import { useToast } from "../../shared/model/store";
@@ -9,7 +9,7 @@ import { Loader } from "../../shared/ui/ios/effects";
 import { formatAssetSize, UpdateDownloadIcon } from "./UpdateDialog";
 import "./update-about.css";
 
-export default function AppUpdateSettings({ available }: { available: UpdateInfo | null }) {
+export default function AppUpdateSettings({ available, onOpenAbout }: { available: UpdateInfo | null; onOpenAbout?: () => void }) {
   const toast = useToast();
   const checking = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -19,9 +19,17 @@ export default function AppUpdateSettings({ available }: { available: UpdateInfo
     checking.current = true;
     setBusy(true);
     try {
-      const info = await checkAppUpdate();
-      if (info.has_update) openAppUpdateDialog(info);
-      else toast(tr("update.alreadyOnLatestVersionV", info.current), "ok");
+      // Fork: settings entry uses the same dual-repo check as About
+      // (own dk releases + upstream), not the upstream-only checker.
+      const dual = await api.checkDualUpdates();
+      if (dual.fork.has_update || dual.upstream.has_update) {
+        if (onOpenAbout) onOpenAbout();
+        else toast(tr("common.newVersionV", dual.fork.latest || dual.upstream.latest || ""), "ok");
+      } else if (dual.fork.error && dual.upstream.error) {
+        toast(tr("update.updateCheckFailed"), "info");
+      } else {
+        toast(tr("update.alreadyOnLatestVersionV", dual.current), "ok");
+      }
     } catch {
       toast(tr("update.updateCheckFailed"), "info");
     } finally {
