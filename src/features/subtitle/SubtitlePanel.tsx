@@ -1,0 +1,282 @@
+// Subtitle menu: online search (SubtitleCat), local file, style settings.
+
+import { useEffect, useRef, useState } from "react";
+import { tr } from "../../shared/i18n";
+import { Button, Input } from "../../shared/ui/ios/controls";
+import { Loader } from "../../shared/ui/ios/effects";
+import { DialogHeader, Sheet, Toggle } from "../../shared/ui/ui";
+import { subtitleTextStyle } from "./SubtitleOverlay";
+import {
+  deleteImportedFont,
+  importFontFile,
+  listImportedFonts,
+  resolveFontFamily,
+  setSubtitleStyle,
+  useSubtitleStyle,
+  type ImportedFont,
+} from "./subtitleStore";
+import type { SubtitleSession } from "./useSubtitleSession";
+import "./subtitle.css";
+
+const COLOR_PRESETS = ["#ffffff", "#ffe45e", "#7ee787", "#79c0ff", "#ffa8c5"];
+
+function errorText(error: string): string {
+  if (!error) return "";
+  if (error === "NO_CODE") return tr("subtitle.noCode");
+  if (error === "NO_SIMPLIFIED") return tr("subtitle.noSimplified");
+  if (error === "LOCAL_PARSE_FAILED") return tr("subtitle.localParseFailed");
+  if (error === "LOAD_FAILED") return tr("subtitle.loadFailed");
+  return error;
+}
+
+export function SubtitlePanel({
+  open,
+  onClose,
+  session,
+  useSideDrawer = false,
+}: {
+  open: boolean;
+  onClose: () => void;
+  session: SubtitleSession;
+  useSideDrawer?: boolean;
+}) {
+  const style = useSubtitleStyle();
+  const [codeDraft, setCodeDraft] = useState("");
+  const [fonts, setFonts] = useState<ImportedFont[]>([]);
+  const [fontFamily, setFontFamily] = useState("");
+  const [fontError, setFontError] = useState("");
+  const subtitleInputRef = useRef<HTMLInputElement>(null);
+  const fontInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setCodeDraft(session.code ?? "");
+    void listImportedFonts().then(setFonts);
+  }, [open, session.code]);
+
+  useEffect(() => {
+    let alive = true;
+    void resolveFontFamily(style.fontId).then((f) => { if (alive) setFontFamily(f); });
+    return () => { alive = false; };
+  }, [style.fontId]);
+
+  const onPickSubtitle = (file: File | undefined) => {
+    if (file) void session.loadLocalFile(file);
+  };
+
+  const onPickFont = async (file: File | undefined) => {
+    if (!file) return;
+    setFontError("");
+    try {
+      const font = await importFontFile(file);
+      setFonts(await listImportedFonts());
+      setSubtitleStyle({ fontId: font.id });
+    } catch (e) {
+      setFontError(e instanceof Error && e.message === "FONT_TOO_LARGE"
+        ? tr("subtitle.fontTooLarge")
+        : tr("subtitle.fontImportFailed"));
+    }
+  };
+
+  const activeId = session.source?.kind === "online" ? session.source.candidate.id : null;
+
+  return (
+    <Sheet open={open} onClose={onClose} variant={useSideDrawer ? "companion" : undefined} label={tr("subtitle.title")}>
+      <DialogHeader title={tr("subtitle.title")} onClose={onClose} />
+      <div className="subtitle-panel">
+        <div className="subtitle-row">
+          <span className="subtitle-row-label">{tr("subtitle.enable")}</span>
+          <Toggle on={session.enabled && session.cues.length > 0} onChange={session.setEnabled} label={tr("subtitle.enable")} />
+        </div>
+        {session.source && (
+          <div className="subtitle-hint">
+            {session.source.kind === "online"
+              ? tr("subtitle.currentOnline", session.source.candidate.title)
+              : tr("subtitle.currentLocal", session.source.fileName)}
+          </div>
+        )}
+
+        <div className="subtitle-panel-section">
+          <div className="subtitle-panel-title">{tr("subtitle.online")}</div>
+          <div className="subtitle-code-row">
+            <Input
+              value={codeDraft}
+              onChange={(e) => setCodeDraft(e.target.value)}
+              placeholder={tr("subtitle.codePlaceholder")}
+              aria-label={tr("subtitle.code")}
+              className="flex-1 min-w-0"
+            />
+            <Button
+              type="button"
+              variant="primary"
+              disabled={session.searching || !codeDraft.trim()}
+              onClick={() => void session.searchOnline(codeDraft)}
+              className="min-h-10 px-4 text-[13px] font-semibold shrink-0"
+            >
+              {session.searching ? tr("subtitle.searching") : tr("subtitle.search")}
+            </Button>
+          </div>
+          {session.searching && <Loader />}
+          {session.candidates.map((c) => (
+            <Button
+              key={c.id}
+              type="button"
+              className={`subtitle-candidate pressable${c.id === activeId ? " is-active" : ""}`}
+              disabled={session.loadingId === c.id}
+              onClick={() => void session.selectCandidate(c)}
+            >
+              <span className="flex-1 min-w-0">
+                <span className="block truncate text-[14px]">{c.title}</span>
+                <span className="subtitle-candidate-meta">
+                  {c.original ? tr("subtitle.original") : c.machineTranslated ? tr("subtitle.machineTranslated") : tr("subtitle.simplified")}
+                  {c.downloads > 0 ? ` · ${tr("subtitle.downloads", c.downloads)}` : ""}
+                  {c.thumbsUp > 0 ? ` · 👍 ${c.thumbsUp}` : ""}
+                  {c.thumbsDown > 0 ? ` · 👎 ${c.thumbsDown}` : ""}
+                </span>
+              </span>
+              {session.loadingId === c.id && <Loader />}
+            </Button>
+          ))}
+          {session.error && <div className="subtitle-error" role="alert">{errorText(session.error)}</div>}
+        </div>
+
+        <div className="subtitle-panel-section">
+          <div className="subtitle-panel-title">{tr("subtitle.local")}</div>
+          <Button type="button" className="subtitle-candidate pressable" onClick={() => subtitleInputRef.current?.click()}>
+            {tr("subtitle.pickLocalFile")}
+          </Button>
+          {session.rememberedLocalFile && session.source?.kind !== "local" && (
+            <div className="subtitle-hint">{tr("subtitle.rememberedLocal", session.rememberedLocalFile)}</div>
+          )}
+          <input
+            ref={subtitleInputRef}
+            type="file"
+            accept=".srt,.vtt,.ass,.ssa"
+            className="hidden"
+            aria-label={tr("subtitle.pickLocalFile")}
+            onChange={(e) => { onPickSubtitle(e.target.files?.[0]); e.target.value = ""; }}
+          />
+        </div>
+
+        <div className="subtitle-panel-section">
+          <div className="subtitle-panel-title">{tr("subtitle.delay")}</div>
+          <div className="subtitle-row">
+            <Button type="button" className="pressable px-3 py-2" onClick={() => session.setDelay(session.delay - 0.5)} aria-label={tr("subtitle.delayMinus")}>−0.5s</Button>
+            <span className="flex-1 text-center tabular-nums">{session.delay > 0 ? "+" : ""}{session.delay.toFixed(1)}s</span>
+            <Button type="button" className="pressable px-3 py-2" onClick={() => session.setDelay(session.delay + 0.5)} aria-label={tr("subtitle.delayPlus")}>+0.5s</Button>
+            <Button type="button" className="pressable px-3 py-2" onClick={() => session.setDelay(0)}>{tr("subtitle.delayReset")}</Button>
+          </div>
+        </div>
+
+        <div className="subtitle-panel-section">
+          <div className="subtitle-panel-title">{tr("subtitle.style")}</div>
+          <div className="subtitle-preview">
+            <span className="subtitle-overlay-text" style={subtitleTextStyle(style, fontFamily)}>
+              {tr("subtitle.previewText")}
+            </span>
+          </div>
+          <div className="subtitle-row">
+            <span className="subtitle-row-label">{tr("subtitle.font")}</span>
+            <Button type="button" className="pressable px-3 py-2" onClick={() => fontInputRef.current?.click()}>
+              {tr("subtitle.importFont")}
+            </Button>
+            <input
+              ref={fontInputRef}
+              type="file"
+              accept=".ttf,.otf,.woff,.woff2"
+              className="hidden"
+              aria-label={tr("subtitle.importFont")}
+              onChange={(e) => { void onPickFont(e.target.files?.[0]); e.target.value = ""; }}
+            />
+          </div>
+          <div className="subtitle-code-row" role="group" aria-label={tr("subtitle.font")}>
+            <Button
+              type="button"
+              className={`subtitle-candidate pressable${style.fontId === "" ? " is-active" : ""}`}
+              onClick={() => setSubtitleStyle({ fontId: "" })}
+            >
+              {tr("subtitle.systemFont")}
+            </Button>
+          </div>
+          {fonts.map((font) => (
+            <div key={font.id} className="subtitle-code-row">
+              <Button
+                type="button"
+                className={`subtitle-candidate pressable flex-1${style.fontId === font.id ? " is-active" : ""}`}
+                onClick={() => setSubtitleStyle({ fontId: font.id })}
+              >
+                <span className="truncate">{font.name}</span>
+              </Button>
+              <Button
+                type="button"
+                className="pressable px-3 py-2"
+                aria-label={tr("subtitle.deleteFont", font.name)}
+                onClick={() => { void deleteImportedFont(font.id).then(async () => setFonts(await listImportedFonts())); }}
+              >
+                {tr("common.delete")}
+              </Button>
+            </div>
+          ))}
+          {fontError && <div className="subtitle-error" role="alert">{fontError}</div>}
+          <label className="subtitle-row">
+            <span className="subtitle-row-label">{tr("subtitle.fontSize")}</span>
+            <Input type="range" min={12} max={40} step={1} value={style.fontSize}
+              aria-label={tr("subtitle.fontSize")}
+              onChange={(e) => setSubtitleStyle({ fontSize: Number(e.target.value) })} />
+            <span className="tabular-nums w-8 text-right">{style.fontSize}</span>
+          </label>
+          <div className="subtitle-row">
+            <span className="subtitle-row-label">{tr("subtitle.color")}</span>
+            {COLOR_PRESETS.map((color) => (
+              <Button
+                key={color}
+                type="button"
+                className={`subtitle-color-swatch pressable${style.color === color ? " is-active" : ""}`}
+                style={{ backgroundColor: color }}
+                aria-label={color}
+                aria-pressed={style.color === color}
+                onClick={() => setSubtitleStyle({ color })}
+              />
+            ))}
+          </div>
+          <label className="subtitle-row">
+            <span className="subtitle-row-label">{tr("subtitle.outline")}</span>
+            <Input type="range" min={0} max={6} step={0.5} value={style.outlineWidth}
+              aria-label={tr("subtitle.outline")}
+              onChange={(e) => setSubtitleStyle({ outlineWidth: Number(e.target.value) })} />
+            <span className="tabular-nums w-8 text-right">{style.outlineWidth}</span>
+          </label>
+          <div className="subtitle-row">
+            <span className="subtitle-row-label">{tr("subtitle.background")}</span>
+            <Toggle on={style.background} onChange={(on) => setSubtitleStyle({ background: on })} label={tr("subtitle.background")} />
+          </div>
+          {style.background && (
+            <label className="subtitle-row">
+              <span className="subtitle-row-label">{tr("subtitle.backgroundOpacity")}</span>
+              <Input type="range" min={0} max={1} step={0.05} value={style.backgroundOpacity}
+                aria-label={tr("subtitle.backgroundOpacity")}
+                onChange={(e) => setSubtitleStyle({ backgroundOpacity: Number(e.target.value) })} />
+            </label>
+          )}
+          <label className="subtitle-row">
+            <span className="subtitle-row-label">{tr("subtitle.bottomOffset")}</span>
+            <Input type="range" min={0} max={240} step={4} value={style.bottomOffset}
+              aria-label={tr("subtitle.bottomOffset")}
+              onChange={(e) => setSubtitleStyle({ bottomOffset: Number(e.target.value) })} />
+            <span className="tabular-nums w-8 text-right">{style.bottomOffset}</span>
+          </label>
+          <div className="subtitle-row">
+            <span className="subtitle-row-label">{tr("subtitle.bold")}</span>
+            <Toggle on={style.bold} onChange={(on) => setSubtitleStyle({ bold: on })} label={tr("subtitle.bold")} />
+          </div>
+        </div>
+
+        {session.cues.length > 0 && (
+          <Button type="button" className="subtitle-candidate pressable" onClick={session.clear}>
+            {tr("subtitle.clear")}
+          </Button>
+        )}
+      </div>
+    </Sheet>
+  );
+}

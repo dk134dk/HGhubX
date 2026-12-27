@@ -759,6 +759,8 @@ export const api = {
     }),
   danmakuSourceFetch: (id: number, ep: number) =>
     invoke<DanmakuFetchResult | null>("danmaku_source_fetch", { id, ep }),
+  /** Fetch a SubtitleCat page/file via backend; returns base64 bytes. */
+  subtitleFetch: (url: string) => invoke<string>("subtitle_fetch", { url }),
 };
 
 export type NativeQrScanResult = {

@@ -2,7 +2,7 @@ import { Button, Input } from "../../shared/ui/ios/controls";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { fmtTime } from "../../shared/api/api";
 import { useSeekInput } from "./useSeekInput";
-import { ICheck, ICompress, IDanmaku, IExpand, IGlobe, ILockF, IMoon, INext, IPauseF, IPip, IPlayF, IPortraitDock, IPortraitDockExit, IRefresh, ITheater, IVertSwap, IVol, IVolMute } from "../../shared/ui/icons";
+import { ICaption, ICheck, ICompress, IDanmaku, IExpand, IGlobe, ILockF, IMoon, INext, IPauseF, IPip, IPlayF, IPortraitDock, IPortraitDockExit, IRefresh, ITheater, IVertSwap, IVol, IVolMute } from "../../shared/ui/icons";
 import {
   clampSleepMinutes,
   clearSleepTimer,
@@ -87,6 +87,8 @@ type Props = {
   onOpenShortcuts?: () => void;
   danmakuOn?: boolean;
   onOpenDanmaku?: () => void;
+  subtitleOn?: boolean;
+  onOpenSubtitle?: () => void;
 };
 
 const formatClock = (s: number) => fmtTime(Math.max(0, s || 0)).padStart(5, "0");
@@ -217,7 +219,7 @@ export default function PlayerControls({
   visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = tr("feed.next"), swipeEp = false, preferHevc = false,
   qualityOptions, activeQuality = null, qualityMode, qualityPillLabel, onSelectQuality, quickLines, onMenuOpenChange,
   onToggle, onSeek, onSeekInteraction, onScrubbingChange, onRate, onMute, onVolume, onLock, onTheater, onPortraitDock, onTogglePip, onFullscreen,
-  onNext, onReplay, onToggleSwipe, onToggleQuality, onOpenLines, onOpenShortcuts, danmakuOn = false, onOpenDanmaku,
+  onNext, onReplay, onToggleSwipe, onToggleQuality, onOpenLines, onOpenShortcuts, danmakuOn = false, onOpenDanmaku, subtitleOn = false, onOpenSubtitle,
 }: Props) {
   const [openMenu, setOpenMenu] = useState<"speed" | "quality" | "line" | "sleep" | null>(null);
   const [sleepCustom, setSleepCustom] = useState("");
@@ -347,6 +349,17 @@ export default function PlayerControls({
             onClick={onOpenDanmaku}
           >
             <IDanmaku size={18} strokeWidth={1.7} />
+          </Button>
+        )}
+        {onOpenSubtitle && (
+          <Button
+            className={`player-control player-subtitle-btn ${subtitleOn ? "is-on" : ""}`}
+            aria-label={tr("subtitle.title")}
+            aria-pressed={subtitleOn}
+            data-tooltip={tr("subtitle.title")}
+            onClick={onOpenSubtitle}
+          >
+            <ICaption size={18} strokeWidth={1.7} />
           </Button>
         )}
         {hasDynamicQualities ? (

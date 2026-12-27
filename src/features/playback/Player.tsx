@@ -16,7 +16,10 @@ import { nextQuickRate, stepPlaybackRate } from "./playbackRates";
 import { isManualPipSupported, toggleUniversalPip } from "./pip";
 import { exitDesktopMiniPip, isDesktopMiniPipActive } from "../../shared/model/desktopMiniPip";
 import "../../styles/post-player.css";
-import { ICompress, IExpand, ILockF, IPauseF, IPip, IPlayF, IVol, IVolMute } from "../../shared/ui/icons";
+import { ICaption, ICompress, IExpand, ILockF, IPauseF, IPip, IPlayF, IVol, IVolMute } from "../../shared/ui/icons";
+import { SubtitleOverlay } from "../subtitle/SubtitleOverlay";
+import { SubtitlePanel } from "../subtitle/SubtitlePanel";
+import { useSubtitleSession } from "../subtitle/useSubtitleSession";
 import { ErrorRecoveryActions } from "../../shared/ui/ErrorRecoveryActions";
 import { tr } from "../../shared/i18n";
 
@@ -152,6 +155,12 @@ export default function Player({
   useEffect(() => clearWaitingTimer, []);
   const playbackClock = useMemo(() => createPlaybackClock(), []);
   const [duration, setDuration] = useState(0);
+  const [subtitleOpen, setSubtitleOpen] = useState(false);
+  const subtitle = useSubtitleSession({
+    scopeKey: `${scopeKey ?? ""}:${src}`,
+    title: mediaMeta?.title ?? "",
+    duration,
+  });
   const [scrubbing, setScrubbing] = useState(false);
   const [controlsHidden, setControlsHidden] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -426,6 +435,10 @@ useEffect(() => {
                 </Button>
                 <Button onClick={cycleRate} aria-label={tr("player.playbackSpeedX", rate)} className="text-[12px] font-bold text-white/85 pressable tabular-nums">{rate}x</Button>
                 <VideoFitButton inline fit={videoFit} onChange={setVideoFit} />
+                <Button onClick={() => setSubtitleOpen(true)} aria-label={tr("subtitle.title")} title={tr("subtitle.title")}
+                  aria-pressed={subtitle.enabled && subtitle.cues.length > 0} className="pressable">
+                  <ICaption size={16} />
+                </Button>
                 {pipSupported && (
                   <Button onClick={handleTogglePip} aria-label={tr("player.pip")} title={tr("player.pip")} className="pressable">
                     <IPip size={16} />
@@ -438,6 +451,10 @@ useEffect(() => {
             </div>
           )}
         </div>
+        {active && <SubtitleOverlay clock={playbackClock} session={subtitle} />}
+        {subtitleOpen && (
+          <SubtitlePanel open={active && subtitleOpen} onClose={() => setSubtitleOpen(false)} session={subtitle} />
+        )}
         {controlsLocked && <PlaybackLock active={active} immersive={full} onUnlock={() => setControlsLocked(false)} />}
       </div>, host)}
     </div>

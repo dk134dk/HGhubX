@@ -27,6 +27,9 @@ import {
 import type { VideoFit } from "../playback/videoFit";
 import { nextQuickRate } from "../playback/playbackRates";
 import { DanmakuQuickPanel } from "../danmaku/DanmakuQuickPanel";
+import { SubtitleOverlay } from "../subtitle/SubtitleOverlay";
+import { SubtitlePanel } from "../subtitle/SubtitlePanel";
+import { useSubtitleSession } from "../subtitle/useSubtitleSession";
 import type { DanmakuController } from "../danmaku/useDanmakuSession";
 import type { FeedMeta } from "./useFeedActions";
 import type { FeedPanel } from "./useFeedViewport";
@@ -171,6 +174,12 @@ export function FeedPlayerShellChrome({
   onFollow, openTag, openTagMenu, closePanels, pushPage, toast, topTools, danmaku,
 }: Omit<Props, "clean">) {
   const [danmakuOpen, setDanmakuOpen] = useState(false);
+  const [subtitleOpen, setSubtitleOpen] = useState(false);
+  const subtitle = useSubtitleSession({
+    scopeKey: `${playKey}:${curId}:${curEp}`,
+    title: meta.episodeTitle || meta.title || "",
+    duration,
+  });
   const { capabilities, lineEpoch, activeSource } = useSourceState();
   const { hiddenPlaybackButtons } = usePreferences();
   const portraitDock = usePortraitDock();
@@ -391,6 +400,8 @@ export function FeedPlayerShellChrome({
           onOpenShortcuts={() => window.dispatchEvent(new Event("hg:open-shortcuts"))}
           danmakuOn={danmaku?.enabled}
           onOpenDanmaku={danmaku && kind === "video" ? () => setDanmakuOpen(true) : undefined}
+          subtitleOn={subtitle.enabled && subtitle.cues.length > 0}
+          onOpenSubtitle={kind === "video" ? () => setSubtitleOpen(true) : undefined}
           onScrubbingChange={onScrubbingChange}
           onToggle={() => videoRef.current?.toggle()}
           onSeek={(t, source) => { videoRef.current?.seek(t, source); playbackClock.publish(t); }}
@@ -730,6 +741,8 @@ export function FeedPlayerShellChrome({
               onOpenHandoff={canHandoff ? openHandoff : undefined}
               danmakuOn={danmaku?.enabled}
               onOpenDanmaku={danmaku && kind === "video" ? () => { setPanel(null); setDanmakuOpen(true); } : undefined}
+              subtitleOn={subtitle.enabled && subtitle.cues.length > 0}
+              onOpenSubtitle={kind === "video" ? () => { setPanel(null); setSubtitleOpen(true); } : undefined}
               onClose={() => setPanel(null)} />
           </Sheet>
 
@@ -834,6 +847,10 @@ export function FeedPlayerShellChrome({
       )}
       {danmaku && danmakuOpen && kind === "video" && (
         <DanmakuQuickPanel open={active && danmakuOpen} onClose={() => setDanmakuOpen(false)} controller={danmaku} useSideDrawer={useSideDrawer} />
+      )}
+      {active && kind === "video" && <SubtitleOverlay clock={playbackClock} session={subtitle} />}
+      {subtitleOpen && kind === "video" && (
+        <SubtitlePanel open={active && subtitleOpen} onClose={() => setSubtitleOpen(false)} session={subtitle} useSideDrawer={useSideDrawer} />
       )}
     </>
   );

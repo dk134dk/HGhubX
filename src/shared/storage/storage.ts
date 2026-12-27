@@ -32,6 +32,8 @@ export const STORAGE_KEYS = {
   portraitDock: "hghubx_portrait_dock",
   danmakuConfig: "hghubx_danmaku_config_v1",
   danmakuBindings: "hghubx_danmaku_bindings_v1",
+  subtitleStyle: "hghubx_subtitle_style_v1",
+  subtitleMemory: "hghubx_subtitle_memory_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Button, Input, SegmentedControl, Surface } from "../../shared/ui/ios/controls";
 import { Toggle } from "../../shared/ui/ui";
 import {
-  IBoltF, IClock, IClose, IComment, ICompress, IDanmaku, IExpand, IGlobe, IHeart, IHeartF,
+  IBoltF, ICaption, IClock, IClose, IComment, ICompress, IDanmaku, IExpand, IGlobe, IHeart, IHeartF,
   IList, ILockF, IMoon, IPip, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
@@ -73,6 +73,8 @@ export type PlaybackSettingsPanelProps = {
   onOpenHandoff?: () => void;
   danmakuOn?: boolean;
   onOpenDanmaku?: () => void;
+  subtitleOn?: boolean;
+  onOpenSubtitle?: () => void;
   onClose: () => void;
 };
 
@@ -87,7 +89,7 @@ export function PlaybackSettingsPanel({
   canEpisodes = false, onOpenEpisodes,
   canLines = false, onOpenLines,
   onReplay, onEnterPip, fs = false, fullscreenHidden = false, onToggleFullscreen,
-  onOpenHandoff, danmakuOn = false, onOpenDanmaku, onClose,
+  onOpenHandoff, danmakuOn = false, onOpenDanmaku, subtitleOn = false, onOpenSubtitle, onClose,
 }: PlaybackSettingsPanelProps) {
   const sleep = useSleepTimer();
   const [showCustomSleep, setShowCustomSleep] = useState(false);
@@ -148,6 +150,16 @@ export function PlaybackSettingsPanel({
       active: danmakuOn,
       toggle: true,
       onClick: onOpenDanmaku,
+    });
+  }
+  if (hasMedia && !playbackDisabled && onOpenSubtitle) {
+    tiles.push({
+      id: "subtitle",
+      label: tr("subtitle.title"),
+      icon: <ICaption size={18} />,
+      active: subtitleOn,
+      toggle: true,
+      onClick: onOpenSubtitle,
     });
   }
   if (hasMedia && !playbackDisabled && onEnterPip) {
