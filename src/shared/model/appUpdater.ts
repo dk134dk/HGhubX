@@ -79,9 +79,8 @@ function subscribe(listener: () => void) {
 }
 
 function getPromptVisible(): boolean {
-  if (info?.has_update !== true) return false;
-  const key = appUpdateKey(info);
-  return key !== "" && dismissedKey !== key;
+  // Fork: no automatic update prompt/dot; manual check in Settings still works.
+  return false;
 }
 
 export function useAppUpdate() {
@@ -89,7 +88,8 @@ export function useAppUpdate() {
 }
 
 export function useAppHasUpdate() {
-  return useSyncExternalStore(subscribe, () => info?.has_update === true);
+  // Fork: no update dot; see getPromptVisible.
+  return false;
 }
 
 export function useAppUpdatePromptVisible(): boolean {
