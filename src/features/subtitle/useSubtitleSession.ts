@@ -91,6 +91,17 @@ export function useSubtitleSession(opts: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey]);
 
+  // Title/metadata may arrive after playback starts; keep trying to detect
+  // the code until one is found (manual entry still wins once set).
+  useEffect(() => {
+    if (code) return;
+    const detected = detectCode(title);
+    if (detected) {
+      setCode(detected);
+      setDelayState(getSubtitleMemory(detected)?.delay ?? 0);
+    }
+  }, [title, code]);
+
   const setDelay = useCallback((d: number) => {
     const next = Math.round(Math.min(30, Math.max(-30, d)) * 2) / 2;
     setDelayState(next);

@@ -177,7 +177,7 @@ export function FeedPlayerShellChrome({
   const [subtitleOpen, setSubtitleOpen] = useState(false);
   const subtitle = useSubtitleSession({
     scopeKey: `${playKey}:${curId}:${curEp}`,
-    title: meta.episodeTitle || meta.title || "",
+    title: [meta.episodeTitle, meta.title, meta.desc, ...(meta.tags ?? []), ...(meta.episodes ?? []).map((e) => e.title)].filter(Boolean).join(" "),
     duration,
   });
   const { capabilities, lineEpoch, activeSource } = useSourceState();

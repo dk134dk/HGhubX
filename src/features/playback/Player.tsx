@@ -158,7 +158,7 @@ export default function Player({
   const [subtitleOpen, setSubtitleOpen] = useState(false);
   const subtitle = useSubtitleSession({
     scopeKey: `${scopeKey ?? ""}:${src}`,
-    title: mediaMeta?.title ?? "",
+    title: `${mediaMeta?.title ?? ""} ${(() => { try { return decodeURIComponent(src); } catch { return src; } })()}`,
     duration,
   });
   const [scrubbing, setScrubbing] = useState(false);

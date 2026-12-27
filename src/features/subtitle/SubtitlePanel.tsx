@@ -48,10 +48,19 @@ export function SubtitlePanel({
   const subtitleInputRef = useRef<HTMLInputElement>(null);
   const fontInputRef = useRef<HTMLInputElement>(null);
 
+  const autoSearchedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!open) return;
     setCodeDraft(session.code ?? "");
     void listImportedFonts().then(setFonts);
+    // Opening the panel with a detected code searches and loads the best
+    // subtitle automatically; manual search remains for other codes.
+    if (session.code && !session.cues.length && !session.candidates.length
+      && !session.searching && autoSearchedRef.current !== session.code) {
+      autoSearchedRef.current = session.code;
+      void session.searchOnline();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, session.code]);
 
   useEffect(() => {
