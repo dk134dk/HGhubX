@@ -229,7 +229,7 @@ export function SubtitlePanel({
           {fontError && <div className="subtitle-error" role="alert">{fontError}</div>}
           <label className="subtitle-row">
             <span className="subtitle-row-label">{tr("subtitle.fontSize")}</span>
-            <Input type="range" min={12} max={40} step={1} value={style.fontSize}
+            <Input type="range" min={10} max={60} step={1} value={style.fontSize}
               aria-label={tr("subtitle.fontSize")}
               onChange={(e) => setSubtitleStyle({ fontSize: Number(e.target.value) })} />
             <span className="tabular-nums w-8 text-right">{style.fontSize}</span>

@@ -48,7 +48,7 @@ function loadStyle(): SubtitleStyle {
     return {
       ...DEFAULT_SUBTITLE_STYLE,
       ...parsed,
-      fontSize: clampNum(parsed.fontSize, 12, 40, DEFAULT_SUBTITLE_STYLE.fontSize),
+      fontSize: clampNum(parsed.fontSize, 10, 60, DEFAULT_SUBTITLE_STYLE.fontSize),
       outlineWidth: clampNum(parsed.outlineWidth, 0, 6, DEFAULT_SUBTITLE_STYLE.outlineWidth),
       backgroundOpacity: clampNum(parsed.backgroundOpacity, 0, 1, DEFAULT_SUBTITLE_STYLE.backgroundOpacity),
       bottomOffset: clampNum(parsed.bottomOffset, 0, 240, DEFAULT_SUBTITLE_STYLE.bottomOffset),
