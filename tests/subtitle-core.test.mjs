@@ -69,7 +69,7 @@ run("parseSearchEntries", () => {
   assert.equal(entries[0].thumbsDown, 2);
 });
 
-run("parseEntryVariants simplified only", () => {
+run("parseEntryVariants chinese variants", () => {
   const entries = parseSearchEntries(searchHtml);
   const entryHtml = `
     <a id="download_zh-CN" href="/subs/112/XXX-001.chs-zh-CN.srt">dl</a>
@@ -77,8 +77,9 @@ run("parseEntryVariants simplified only", () => {
     <a id="download_en" href="/subs/114/XXX-001.chs-en.srt">dl</a>
     <a id="download_orig" href="/subs/115/XXX-001.chs-orig.srt">dl</a>`;
   const variants = parseEntryVariants(entryHtml, entries[0]);
-  assert.equal(variants.length, 2);
-  assert.ok(variants.every((v) => !v.srtPath.includes("zh-TW")));
+  assert.equal(variants.length, 3);
+  assert.equal(variants.filter((v) => v.language === "zh-CN").length, 2);
+  assert.equal(variants.filter((v) => v.language === "zh-TW").length, 1);
   const orig = variants.find((v) => v.original);
   assert.ok(orig);
 
@@ -87,14 +88,19 @@ run("parseEntryVariants simplified only", () => {
     <a href="/subs/224/XXX-001-orig.srt">dl</a>
     <a href="/subs/225/XXX-001-zh-TW.srt">dl</a>`;
   const jaVariants = parseEntryVariants(jaHtml, entries[1]);
-  assert.equal(jaVariants.length, 1);
-  assert.equal(jaVariants[0].machineTranslated, true);
+  assert.equal(jaVariants.length, 2);
+  assert.equal(jaVariants.find((v) => v.language === "zh-CN").machineTranslated, true);
+  // Simplified exists, so ranking drops the Traditional fallback.
+  assert.ok(rankCandidates(jaVariants).every((v) => v.language === "zh-CN"));
+  // Traditional-only pool is kept as fallback.
+  const tradOnly = rankCandidates(jaVariants.filter((v) => v.language === "zh-TW"));
+  assert.equal(tradOnly.length, 1);
 });
 
 run("ranking prefers original over machine translated", () => {
   const ranked = rankCandidates([
-    { id: "a", title: "t", entryPath: "", srtPath: "a", machineTranslated: true, original: false, downloads: 5000, thumbsUp: 0, thumbsDown: 0, score: 0 },
-    { id: "b", title: "t", entryPath: "", srtPath: "b", machineTranslated: false, original: true, downloads: 100, thumbsUp: 5, thumbsDown: 0, score: 0 },
+    { id: "a", title: "t", entryPath: "", srtPath: "a", machineTranslated: true, language: "zh-CN", original: false, downloads: 5000, thumbsUp: 0, thumbsDown: 0, score: 0 },
+    { id: "b", title: "t", entryPath: "", srtPath: "b", machineTranslated: false, language: "zh-CN", original: true, downloads: 100, thumbsUp: 5, thumbsDown: 0, score: 0 },
   ]);
   assert.equal(ranked[0].id, "b");
 });
@@ -106,6 +112,7 @@ run("validateCues", () => {
   assert.ok(v.simplifiedRatio > 0.9);
   const trad = Array.from({ length: 300 }, (_, i) => ({ start: i * 10, end: i * 10 + 3, text: "這是繁體中文字幕測試" }));
   assert.equal(validateCues(trad, 3600).ok, false);
+  assert.equal(validateCues(trad, 3600, "zh-TW").ok, true);
   assert.equal(validateCues(good.slice(0, 5), 3600).ok, false);
 });
 

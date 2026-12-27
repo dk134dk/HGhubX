@@ -23,7 +23,7 @@ const COLOR_PRESETS = ["#ffffff", "#ffe45e", "#7ee787", "#79c0ff", "#ffa8c5"];
 function errorText(error: string): string {
   if (!error) return "";
   if (error === "NO_CODE") return tr("subtitle.noCode");
-  if (error === "NO_SIMPLIFIED") return tr("subtitle.noSimplified");
+  if (error === "NO_CHINESE") return tr("subtitle.noChinese");
   if (error === "LOCAL_PARSE_FAILED") return tr("subtitle.localParseFailed");
   if (error === "LOAD_FAILED") return tr("subtitle.loadFailed");
   return error;
@@ -128,7 +128,7 @@ export function SubtitlePanel({
               <span className="flex-1 min-w-0">
                 <span className="block truncate text-[14px]">{c.title}</span>
                 <span className="subtitle-candidate-meta">
-                  {c.original ? tr("subtitle.original") : c.machineTranslated ? tr("subtitle.machineTranslated") : tr("subtitle.simplified")}
+                  {c.language === "zh-TW" ? tr("subtitle.traditional") : tr("subtitle.simplified")}{c.original ? ` · ${tr("subtitle.original")}` : c.machineTranslated ? ` · ${tr("subtitle.machineTranslated")}` : ""}
                   {c.downloads > 0 ? ` · ${tr("subtitle.downloads", c.downloads)}` : ""}
                   {c.thumbsUp > 0 ? ` · 👍 ${c.thumbsUp}` : ""}
                   {c.thumbsDown > 0 ? ` · 👎 ${c.thumbsDown}` : ""}

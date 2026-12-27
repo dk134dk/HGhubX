@@ -104,7 +104,7 @@ export function useSubtitleSession(opts: {
     const text = await fetchText(`${BASE}${candidate.srtPath}`);
     if (gen !== genRef.current) return null;
     const parsed = parseSubtitle(text, candidate.srtPath);
-    const validation = validateCues(parsed, durationRef.current);
+    const validation = validateCues(parsed, durationRef.current, candidate.language);
     return { cues: parsed, scoreDelta: validation.scoreDelta, ok: validation.ok };
   }, []);
 
@@ -158,7 +158,7 @@ export function useSubtitleSession(opts: {
       const ranked = rankCandidates(variantLists.flat());
       setCandidates(ranked);
       if (!ranked.length) {
-        setError("NO_SIMPLIFIED");
+        setError("NO_CHINESE");
         return;
       }
       // Remembered manual choice wins; otherwise validate top candidates

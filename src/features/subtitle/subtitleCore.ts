@@ -1,5 +1,5 @@
 // Pure subtitle logic: 番号 detection, SRT/VTT/ASS parsing, SubtitleCat HTML
-// parsing, Simplified-Chinese filtering and candidate ranking.
+// parsing, Simplified-first/Traditional-fallback filtering and ranking.
 // No DOM, storage or network access here so it stays unit-testable.
 
 export type SubtitleCue = { start: number; end: number; text: string };
@@ -15,6 +15,8 @@ export type SubtitleCandidate = {
   srtPath: string;
   /** True when the file name shows a translation chain (e.g. -ja-zh-CN). */
   machineTranslated: boolean;
+  /** zh-CN preferred; zh-TW only used when no Simplified candidate exists. */
+  language: "zh-CN" | "zh-TW";
   /** True when this is the entry's original upload inferred as Simplified. */
   original: boolean;
   downloads: number;
@@ -287,9 +289,10 @@ const SIMPLIFIED_HINT = /(chs|zh[-_. ]?hans|zh[-_. ]?cn|简体|簡體中文|简�
 const TRADITIONAL_HINT = /(cht|zh[-_. ]?hant|zh[-_. ]?tw|zh[-_. ]?hk|繁体|繁體|繁中)/i;
 
 /**
- * From an entry page, collect ONLY Simplified Chinese .srt variants:
- * `-zh-CN` suffixes, or the original upload when its name indicates
- * Simplified (chs / zh-hans). Traditional is never returned.
+ * From an entry page, collect Chinese .srt variants: Simplified
+ * (`-zh-CN`, or original upload named chs/zh-hans) and Traditional
+ * (`-zh-TW`/`-zh-Hant`, or original named cht/zh-hant). Ranking drops
+ * Traditional whenever any Simplified candidate exists.
  */
 export function parseEntryVariants(html: string, entry: SearchEntry): SubtitleCandidate[] {
   const out: SubtitleCandidate[] = [];
@@ -306,13 +309,18 @@ export function parseEntryVariants(html: string, entry: SearchEntry): SubtitleCa
     const lower = suffix.toLowerCase();
     let original = false;
     let machineTranslated = false;
-    if (/-zh-cn$/.test(lower)) {
-      // -ja-zh-CN / -en-zh-CN etc. are machine translations from that language.
-      const chain = lower.replace(/-zh-cn$/, "");
+    let language: "zh-CN" | "zh-TW";
+    const langMatch = lower.match(/-zh-(cn|tw|hant|hans)$/);
+    if (langMatch) {
+      language = langMatch[1] === "cn" || langMatch[1] === "hans" ? "zh-CN" : "zh-TW";
+      // -ja-zh-CN / -en-zh-TW etc. are machine translations from that language.
+      const chain = lower.slice(0, langMatch.index);
       machineTranslated = /-[a-z]{2,3}(-[a-z]{2,4})?$/.test(chain) && !chain.endsWith("-orig");
       original = chain.endsWith("-orig") || chain === "";
     } else if (/-orig$/.test(lower) || lower === "") {
-      if (!SIMPLIFIED_HINT.test(entry.stem) || TRADITIONAL_HINT.test(entry.stem)) continue;
+      if (SIMPLIFIED_HINT.test(entry.stem) && !TRADITIONAL_HINT.test(entry.stem)) language = "zh-CN";
+      else if (TRADITIONAL_HINT.test(entry.stem) && !SIMPLIFIED_HINT.test(entry.stem)) language = "zh-TW";
+      else continue;
       original = true;
     } else {
       continue;
@@ -323,6 +331,7 @@ export function parseEntryVariants(html: string, entry: SearchEntry): SubtitleCa
       entryPath: entry.entryPath,
       srtPath,
       machineTranslated,
+      language,
       original,
       downloads: entry.downloads,
       thumbsUp: entry.thumbsUp,
@@ -347,7 +356,7 @@ export type CueValidation = {
 };
 
 /** Validate downloaded cues; returns a score adjustment for ranking. */
-export function validateCues(cues: SubtitleCue[], durationSecs = 0): CueValidation {
+export function validateCues(cues: SubtitleCue[], durationSecs = 0, language: "zh-CN" | "zh-TW" = "zh-CN"): CueValidation {
   const cueCount = cues.length;
   const coverageSecs = cueCount ? cues[cueCount - 1].end : 0;
   let simp = 0;
@@ -374,10 +383,13 @@ export function validateCues(cues: SubtitleCue[], durationSecs = 0): CueValidati
     if (ratio < 0.5 || ratio > 1.15) scoreDelta -= 30;
     else if (ratio >= 0.8) scoreDelta += 10;
   }
-  if (simplifiedRatio < 0.5) scoreDelta -= 60;
-  else if (simplifiedRatio >= 0.9) scoreDelta += 5;
+  // Script must match the candidate language: Simplified candidates are
+  // penalized for Traditional text and vice versa.
+  const scriptRatio = language === "zh-CN" ? simplifiedRatio : 1 - simplifiedRatio;
+  if (scriptRatio < 0.5) scoreDelta -= 60;
+  else if (scriptRatio >= 0.9) scoreDelta += 5;
   if (garbledRatio > 0.02) scoreDelta -= 50;
-  const ok = cueCount >= 20 && simplifiedRatio >= 0.5 && garbledRatio <= 0.02;
+  const ok = cueCount >= 20 && scriptRatio >= 0.5 && garbledRatio <= 0.02;
   return { cueCount, coverageSecs, simplifiedRatio, garbledRatio, ok, scoreDelta };
 }
 
@@ -393,7 +405,11 @@ export function scoreCandidate(c: SubtitleCandidate): number {
 }
 
 export function rankCandidates(candidates: SubtitleCandidate[]): SubtitleCandidate[] {
-  return candidates
+  // Simplified first: Traditional is a fallback only when no Simplified exists.
+  const pool = candidates.some((c) => c.language === "zh-CN")
+    ? candidates.filter((c) => c.language === "zh-CN")
+    : candidates;
+  return pool
     .map((c) => ({ ...c, score: scoreCandidate(c) }))
     .sort((a, b) => b.score - a.score);
 }
