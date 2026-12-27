@@ -3,7 +3,7 @@ import { Button, Input, SegmentedControl, Surface } from "../../shared/ui/ios/co
 import { Toggle } from "../../shared/ui/ui";
 import {
   IBoltF, ICaption, IClock, IClose, IComment, ICompress, IDanmaku, IExpand, IGlobe, IHeart, IHeartF,
-  IList, ILockF, IMoon, IPip, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute,
+  IInfo, IList, ILockF, IMoon, IPip, IRefresh, IStar, IStarF, ITheater, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -75,6 +75,9 @@ export type PlaybackSettingsPanelProps = {
   onOpenDanmaku?: () => void;
   subtitleOn?: boolean;
   onOpenSubtitle?: () => void;
+  onOpenShortcuts?: () => void;
+  theater?: boolean;
+  onTheater?: () => void;
   onClose: () => void;
 };
 
@@ -89,7 +92,7 @@ export function PlaybackSettingsPanel({
   canEpisodes = false, onOpenEpisodes,
   canLines = false, onOpenLines,
   onReplay, onEnterPip, fs = false, fullscreenHidden = false, onToggleFullscreen,
-  onOpenHandoff, danmakuOn = false, onOpenDanmaku, subtitleOn = false, onOpenSubtitle, onClose,
+  onOpenHandoff, danmakuOn = false, onOpenDanmaku, subtitleOn = false, onOpenSubtitle, onOpenShortcuts, theater = false, onTheater, onClose,
 }: PlaybackSettingsPanelProps) {
   const sleep = useSleepTimer();
   const [showCustomSleep, setShowCustomSleep] = useState(false);
@@ -160,6 +163,24 @@ export function PlaybackSettingsPanel({
       active: subtitleOn,
       toggle: true,
       onClick: onOpenSubtitle,
+    });
+  }
+  if (onOpenShortcuts) {
+    tiles.push({
+      id: "shortcuts",
+      label: tr("common.keyboardShortcuts"),
+      icon: <IInfo size={18} />,
+      onClick: onOpenShortcuts,
+    });
+  }
+  if (onTheater) {
+    tiles.push({
+      id: "theater",
+      label: tr("feed.theaterMode"),
+      icon: <ITheater size={18} />,
+      active: theater,
+      toggle: true,
+      onClick: onTheater,
     });
   }
   if (hasMedia && !playbackDisabled && onEnterPip) {

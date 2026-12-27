@@ -49,7 +49,7 @@ import {
   type SourceLibrarySnapshot,
 } from "./accountData";
 import type { LanSourceLibraryBucket } from "../lan/types";
-import { normalizeHiddenPlaybackButtons, type PlaybackButton } from "./playbackControls";
+import { DEFAULT_HIDDEN_PLAYBACK_BUTTONS, normalizeHiddenPlaybackButtons, type PlaybackButton } from "./playbackControls";
 import { DEFAULT_PLAYBACK_RATE, normalizePlaybackRate } from "../lib/playbackRates";
 import { DEFAULT_SEEK_SENSITIVITY_SECS, normalizeSeekSensitivitySecs } from "./seekSensitivity";
 import { DEFAULT_KEYBOARD_SEEK_SECS, normalizeKeyboardSeekSecs } from "./keyboardSeek";
@@ -196,7 +196,7 @@ const DEFAULTS: Persist = {
   muted: true, muteOnStartup: true, volume: 0.7, playbackRate: DEFAULT_PLAYBACK_RATE, searchHist: [], swipeEp: true, preferHevc: true,
   balanceVolume: false, fsIdleSecs: 3, startupTab: "home", ambientGlow: false, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
-  skipIntroSecs: 0, skipOutroSecs: 0, seekSensitivitySecs: DEFAULT_SEEK_SENSITIVITY_SECS, keyboardSeekSecs: DEFAULT_KEYBOARD_SEEK_SECS, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [], oledGuard: false,
+  skipIntroSecs: 0, skipOutroSecs: 0, seekSensitivitySecs: DEFAULT_SEEK_SENSITIVITY_SECS, keyboardSeekSecs: DEFAULT_KEYBOARD_SEEK_SECS, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [...DEFAULT_HIDDEN_PLAYBACK_BUTTONS], oledGuard: false,
 };
 
 function clampSkipSecs(raw: unknown): number {
@@ -289,6 +289,7 @@ function loadPersistWithMeta(): LoadedPersist {
       if (swipeMigration !== "1") {
         try { localStorage.setItem(STORAGE_KEYS.swipeEp, "1"); } catch { /* ignore */ }
       }
+      try { localStorage.setItem(STORAGE_KEYS.hiddenButtonsDefault, "1"); } catch { /* ignore */ }
       return { value: DEFAULTS, needsInitialWrite: false, initialRaw: null };
     }
     const saved = JSON.parse(raw) as Partial<Persist> | null;
@@ -319,7 +320,17 @@ function loadPersistWithMeta(): LoadedPersist {
     const keyboardSeekSecs = normalizeKeyboardSeekSecs(p.keyboardSeekSecs);
     const hlsAdFilter = p.hlsAdFilter === true;
     const holdSlowEnabled = p.holdSlowEnabled === true;
-    const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);
+    let hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);
+    /* 一次性迁移：低频按钮默认收进「···」。存档为空（旧默认值）时套用新默认，
+       之后用户自己改的显隐不再被覆盖。 */
+    try {
+      if (readStorage(STORAGE_KEYS.hiddenButtonsDefault) !== "1") {
+        if (hiddenPlaybackButtons.length === 0) {
+          hiddenPlaybackButtons = [...DEFAULT_HIDDEN_PLAYBACK_BUTTONS];
+        }
+        localStorage.setItem(STORAGE_KEYS.hiddenButtonsDefault, "1");
+      }
+    } catch { /* ignore */ }
     const oledGuard = p.oledGuard === true;
     const playbackRate = normalizePlaybackRate(p.playbackRate, DEFAULT_PLAYBACK_RATE);
     const idleControlsTransparency = normalizeIdleControlsTransparency(p.idleControlsTransparency);

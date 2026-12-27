@@ -466,7 +466,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     autoPip && hasAutoPip && tr("settings.autoPip"),
     skipIntroSecs > 0 && tr("settings.introS", skipIntroSecs),
     skipOutroSecs > 0 && tr("settings.outroS", skipOutroSecs),
-    isMobile && hiddenPlaybackButtons.length > 0 && tr("settings.hidden", hiddenPlaybackButtons.length),
+    hiddenPlaybackButtons.length > 0 && tr("settings.hidden", hiddenPlaybackButtons.length),
   ].filter(Boolean).join(" · ");
   const contentSummary = contentPrefs.paused
     ? tr("settings.blockingPaused")
@@ -1025,7 +1025,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </div>
             )}
             <IdleControlsSetting />
-            {isMobile && <PlaybackControlSettings />}
+            <PlaybackControlSettings />
           </>, clustered);
       case "content":
         return section("content", contentSummary, () => <ContentPreferencesSettings />, clustered);

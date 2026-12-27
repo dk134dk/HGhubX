@@ -40,7 +40,7 @@ import { ScrubTimePill, type ScrubPreviewStore } from "./scrubPreviewStore";
 import type { MobileGestureCue } from "./mobileHold";
 import MobileGestureFeedback from "./MobileGestureFeedback";
 import {
-  IBack, IBoltF, IClose, ICompress, IDanmaku, IGlobe, IList, ILockF, IMore, INext, IPauseF, IPip, IPlayF, ISearch, IVol, IVolMute,
+  IBack, IBoltF, ICaption, IClose, ICompress, IDanmaku, IGlobe, IList, ILockF, IMore, INext, IPauseF, IPip, IPlayF, ISearch, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -403,6 +403,7 @@ export function FeedPlayerShellChrome({
           onOpenDanmaku={danmaku && kind === "video" ? () => setDanmakuOpen(true) : undefined}
           subtitleOn={subtitle.enabled && subtitle.cues.length > 0}
           onOpenSubtitle={kind === "video" ? () => setSubtitleOpen(true) : undefined}
+          onOpenMore={() => setPanel("more")}
           onScrubbingChange={onScrubbingChange}
           onToggle={() => videoRef.current?.toggle()}
           onSeek={(t, source) => { videoRef.current?.seek(t, source); playbackClock.publish(t); }}
@@ -584,7 +585,7 @@ export function FeedPlayerShellChrome({
                   <IList size={17} />
                 </Button>
               )}
-              {danmaku && kind === "video" && !playbackDisabled && (
+              {danmaku && kind === "video" && !playbackDisabled && !isHidden("danmaku") && (
                 <Button
                   type="button"
                   aria-label={tr("danmaku.title")}
@@ -593,6 +594,17 @@ export function FeedPlayerShellChrome({
                   className={`mobile-fs-btn hg-chip shrink-0 rounded-full flex items-center justify-center pressable${danmaku.enabled ? " is-on" : " opacity-75"}`}
                 >
                   <IDanmaku size={16} />
+                </Button>
+              )}
+              {kind === "video" && !playbackDisabled && !isHidden("subtitle") && (
+                <Button
+                  type="button"
+                  aria-label={tr("subtitle.title")}
+                  aria-pressed={subtitle.enabled && subtitle.cues.length > 0}
+                  onClick={() => { triggerHaptic("tap"); setSubtitleOpen(true); }}
+                  className={`mobile-fs-btn hg-chip shrink-0 rounded-full flex items-center justify-center pressable${subtitle.enabled && subtitle.cues.length > 0 ? " is-on" : " opacity-75"}`}
+                >
+                  <ICaption size={16} />
                 </Button>
               )}
               {!isHidden("fullscreen") && <Button onClick={exitFs} aria-label={tr("feed.exitFullscreen")}
@@ -744,6 +756,9 @@ export function FeedPlayerShellChrome({
               onOpenDanmaku={danmaku && kind === "video" ? () => { setPanel(null); setDanmakuOpen(true); } : undefined}
               subtitleOn={subtitle.enabled && subtitle.cues.length > 0}
               onOpenSubtitle={kind === "video" ? () => { setPanel(null); setSubtitleOpen(true); } : undefined}
+              onOpenShortcuts={isDesktop ? () => { setPanel(null); window.dispatchEvent(new Event("hg:open-shortcuts")); } : undefined}
+              theater={theater}
+              onTheater={isDesktop ? () => { setPanel(null); setTheater((v) => !v); } : undefined}
               onClose={() => setPanel(null)} />
           </Sheet>
 

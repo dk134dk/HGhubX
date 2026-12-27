@@ -2,7 +2,9 @@ import { Button, Input } from "../../shared/ui/ios/controls";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { fmtTime } from "../../shared/api/api";
 import { useSeekInput } from "./useSeekInput";
-import { ICaption, ICheck, ICompress, IDanmaku, IExpand, IGlobe, ILockF, IMoon, INext, IPauseF, IPip, IPlayF, IPortraitDock, IPortraitDockExit, IRefresh, ITheater, IVertSwap, IVol, IVolMute } from "../../shared/ui/icons";
+import { ICaption, ICheck, ICompress, IDanmaku, IExpand, IGlobe, ILockF, IMoon, IMore, INext, IPauseF, IPip, IPlayF, IPortraitDock, IPortraitDockExit, IRefresh, ITheater, IVertSwap, IVol, IVolMute } from "../../shared/ui/icons";
+import { usePreferences } from "../../shared/model/store";
+import type { PlaybackButton } from "../../shared/model/playbackControls";
 import {
   clampSleepMinutes,
   clearSleepTimer,
@@ -89,6 +91,7 @@ type Props = {
   onOpenDanmaku?: () => void;
   subtitleOn?: boolean;
   onOpenSubtitle?: () => void;
+  onOpenMore?: () => void;
 };
 
 const formatClock = (s: number) => fmtTime(Math.max(0, s || 0)).padStart(5, "0");
@@ -219,11 +222,13 @@ export default function PlayerControls({
   visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = tr("feed.next"), swipeEp = false, preferHevc = false,
   qualityOptions, activeQuality = null, qualityMode, qualityPillLabel, onSelectQuality, quickLines, onMenuOpenChange,
   onToggle, onSeek, onSeekInteraction, onScrubbingChange, onRate, onMute, onVolume, onLock, onTheater, onPortraitDock, onTogglePip, onFullscreen,
-  onNext, onReplay, onToggleSwipe, onToggleQuality, onOpenLines, onOpenShortcuts, danmakuOn = false, onOpenDanmaku, subtitleOn = false, onOpenSubtitle,
+  onNext, onReplay, onToggleSwipe, onToggleQuality, onOpenLines, onOpenShortcuts, danmakuOn = false, onOpenDanmaku, subtitleOn = false, onOpenSubtitle, onOpenMore,
 }: Props) {
   const [openMenu, setOpenMenu] = useState<"speed" | "quality" | "line" | "sleep" | null>(null);
   const [sleepCustom, setSleepCustom] = useState("");
   const sleep = useSleepTimer();
+  const { hiddenPlaybackButtons } = usePreferences();
+  const isHidden = (button: PlaybackButton) => hiddenPlaybackButtons.includes(button);
   const speedOpen = openMenu === "speed";
   const qualityOpen = openMenu === "quality";
   const lineOpen = openMenu === "line";
@@ -340,7 +345,7 @@ export default function PlayerControls({
         )}
         <DesktopTimecode clock={clock} previewStore={previewStore} duration={duration} active={clockActive} />
         <div className="player-control-spacer" />
-        {onOpenDanmaku && (
+        {onOpenDanmaku && !isHidden("danmaku") && (
           <Button
             className={`player-control player-danmaku-btn ${danmakuOn ? "is-on" : ""}`}
             aria-label={tr("danmaku.title")}
@@ -351,7 +356,7 @@ export default function PlayerControls({
             <IDanmaku size={18} strokeWidth={1.7} />
           </Button>
         )}
-        {onOpenSubtitle && (
+        {onOpenSubtitle && !isHidden("subtitle") && (
           <Button
             className={`player-control player-subtitle-btn ${subtitleOn ? "is-on" : ""}`}
             aria-label={tr("subtitle.title")}
@@ -492,7 +497,10 @@ export default function PlayerControls({
               onChange={(e) => onVolume(Number(e.target.value))} />
           </div>
         </div>
-        <Button className="player-control player-lock-btn" aria-label={tr("player.lockPlaybackControls")} aria-pressed={false} data-tooltip={tr("player.lockPlaybackControls")} onClick={onLock}><ILockF size={18} /></Button>
+        {!isHidden("lockControls") && (
+          <Button className="player-control player-lock-btn" aria-label={tr("player.lockPlaybackControls")} aria-pressed={false} data-tooltip={tr("player.lockPlaybackControls")} onClick={onLock}><ILockF size={18} /></Button>
+        )}
+        {!isHidden("sleepTimer") && (
         <div className="player-speed-slot">
           <Button
             className={`player-control player-sleep-btn ${sleepOpen || sleep.mode !== "off" ? "is-on" : ""}`}
@@ -645,14 +653,15 @@ export default function PlayerControls({
             </div>
           )}
         </div>
-        {onOpenShortcuts && (
+        )}
+        {onOpenShortcuts && !isHidden("shortcuts") && (
           <Button className="player-control player-shortcuts-btn" aria-label={tr("common.keyboardShortcuts")} data-tooltip={`${tr("common.keyboardShortcuts")} ?`} onClick={onOpenShortcuts}>
             <IHelpCircle size={18} strokeWidth={1.7} />
           </Button>
         )}
         <span className="player-control-sep" aria-hidden="true" />
         <VideoFitButton fit={videoFit} onChange={onVideoFit} />
-        {!fullscreen && !portraitDocked && onTheater && (
+        {!fullscreen && !portraitDocked && onTheater && !isHidden("theater") && (
           <Button className={`player-control ${theater ? "is-on" : ""}`} aria-label={tr("feed.theaterMode")} aria-pressed={theater}
             data-tooltip={tr("player.theaterModeT")} onClick={onTheater}><ITheater size={20} strokeWidth={1.6} /></Button>
         )}
@@ -669,7 +678,7 @@ export default function PlayerControls({
             {portraitDocked ? <IPortraitDockExit size={19} strokeWidth={1.65} /> : <IPortraitDock size={19} strokeWidth={1.65} />}
           </Button>
         )}
-        {pipVisible && onTogglePip && (
+        {pipVisible && onTogglePip && !isHidden("pip") && (
           <Button
             className={`player-control player-pip-btn ${pipActive ? "is-on" : ""}`}
             aria-label={pipActive ? tr("player.exitPip") : tr("player.pip")}
@@ -679,6 +688,11 @@ export default function PlayerControls({
             onClick={onTogglePip}
           >
             <IPip size={18} strokeWidth={1.7} />
+          </Button>
+        )}
+        {onOpenMore && (
+          <Button className="player-control player-more-btn" aria-label={tr("common.more")} data-tooltip={tr("common.more")} onClick={onOpenMore}>
+            <IMore size={19} strokeWidth={1.7} />
           </Button>
         )}
         <Button className="player-control player-fullscreen-btn" aria-label={fullscreen ? tr("feed.exitFullscreen") : tr("common.fullscreen")} data-tooltip={fullscreen ? tr("player.exitFullscreenEsc") : tr("player.fullscreenF")} onClick={onFullscreen}>
