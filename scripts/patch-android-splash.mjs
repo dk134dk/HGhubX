@@ -477,7 +477,7 @@ if (existsSync(manifestPath)) {
     } else {
       nextActTag = nextActTag.replace(/(\s*\/?>)$/, ' android:supportsPictureInPicture="true"$1');
     }
-    const requiredConfigTokens = ["orientation", "screenSize", "smallestScreenSize", "screenLayout"];
+    const requiredConfigTokens = ["orientation", "screenSize", "smallestScreenSize", "screenLayout", "fontWeightAdjustment"];
     const cfgMatch = nextActTag.match(/(\sandroid:configChanges\s*=\s*)(["'])([^"']*)\2/);
     if (cfgMatch) {
       const tokens = cfgMatch[3].split("|").map((t) => t.trim()).filter(Boolean);
@@ -627,6 +627,8 @@ class MainActivity : TauriActivity() {
   private val insetsRetryRunnables = ArrayList<Runnable>(3)
   private var lastPushedInsetsScript = ""
   private var lastPushedInsetsWebView: WebView? = null
+  private var lastPushedBoldTextValue = ""
+  private var lastPushedBoldTextWebView: WebView? = null
   private val deepLinkLock = Any()
   @Volatile private var pendingDeepLink: String? = null
   private var deepLinkGen = 0L
@@ -717,15 +719,18 @@ class MainActivity : TauriActivity() {
 
   private fun scheduleBackgroundResume() {
     val token = ++bgResumeToken
-    for (delay in longArrayOf(80L, 260L)) {
+    val startedAt = SystemClock.elapsedRealtime()
+    for (delay in longArrayOf(80L, 260L, 800L, 1800L)) {
       mainHandler.postDelayed({
         if (token != bgResumeToken || isFinishing || isDestroyed) return@postDelayed
         val inPip = inNativePip || (::pipHelper.isInitialized && pipHelper.isInPipMode(this))
         if (!backgroundPlayActive || inPip || lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
           return@postDelayed
         }
-        val wv = currentWebView() ?: return@postDelayed
-        wakeMainWebView(wv)
+        // Never replay stale callbacks after deep sleep or compete with calls/other media.
+        if (SystemClock.elapsedRealtime() - startedAt > 2500L) return@postDelayed
+        val audio = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return@postDelayed
+        if (audio.mode != android.media.AudioManager.MODE_NORMAL || audio.isMusicActive) return@postDelayed
         dispatchMediaAction("bg_resume", null, null)
       }, delay)
     }
@@ -734,6 +739,13 @@ class MainActivity : TauriActivity() {
   private fun dispatchMediaAction(action: String, positionMs: Long?, deltaMs: Long?) {
     runOnUiThread {
       if (isFinishing || isDestroyed) return@runOnUiThread
+      if (action == "screen_off") {
+        if (backgroundPlayActive && !inNativePip && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+          scheduleBackgroundResume()
+        }
+        return@runOnUiThread
+      }
+      if (action == "pause" || action == "stop" || action == "toggle") ++bgResumeToken
       val wv = currentWebView() ?: return@runOnUiThread
       val inPip = inNativePip || (::pipHelper.isInitialized && pipHelper.isInPipMode(this))
       if ((backgroundPlayActive || inPip || action == "play" || action == "toggle") &&
@@ -1073,6 +1085,9 @@ class MainActivity : TauriActivity() {
     fun lastUpdateInstallDiag(): String = lastUpdateInstallDiag
 
     @JavascriptInterface
+    fun getFontWeightAdjustment(): Int = currentFontWeightAdjustment()
+
+    @JavascriptInterface
     fun moveToBackground(): Boolean {
       if (isFinishing || isDestroyed) return false
       runOnUiThread {
@@ -1404,6 +1419,7 @@ class MainActivity : TauriActivity() {
       webView.addJavascriptInterface(AppBridge(), "__HG_ANDROID__")
       SourceFileImports.attach(webView)
       DynamicColorBridge.pushToWebView(this, webView, force = true)
+      pushSystemBoldTextToWebView(webView, force = true)
     } catch (_: Throwable) {}
   }
 
@@ -1420,6 +1436,8 @@ class MainActivity : TauriActivity() {
     try { webView.resumeTimers() } catch (_: Throwable) {}
     lastPushedInsetsScript = ""
     lastPushedInsetsWebView = null
+    lastPushedBoldTextValue = ""
+    lastPushedBoldTextWebView = null
     insetsRetriesScheduledFor = null
     insetsAppliedFor = null
     lastLayoutImeBottom = -1
@@ -1587,6 +1605,38 @@ class MainActivity : TauriActivity() {
     DynamicColorBridge.pushToWebView(this, wv)
   }
 
+  private fun currentFontWeightAdjustment(config: Configuration = resources.configuration): Int {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return -1
+    val adj = config.fontWeightAdjustment
+    return if (adj == Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED) 0 else adj.coerceIn(0, 500)
+  }
+
+  private fun pushSystemBoldTextToWebView(
+    wv: WebView,
+    config: Configuration = resources.configuration,
+    force: Boolean = false,
+  ) {
+    val adj = currentFontWeightAdjustment(config)
+    val valueJs = if (adj < 0) "null" else if (adj > 0) "true" else "false"
+    if (!force && wv === lastPushedBoldTextWebView && valueJs == lastPushedBoldTextValue) return
+    lastPushedBoldTextWebView = wv
+    lastPushedBoldTextValue = valueJs
+    val script = "(function(){window.__HG_SYSTEM_BOLD_TEXT__=" + valueJs +
+      ";window.dispatchEvent(new CustomEvent('hg:system-bold-text',{detail:" + valueJs + "}));})();"
+    try {
+      wv.evaluateJavascript(script, null)
+    } catch (_: Throwable) {}
+  }
+
+  private fun pushSystemBoldText(
+    content: View,
+    config: Configuration = resources.configuration,
+    force: Boolean = false,
+  ) {
+    val wv = (backWebView?.takeIf { it.isAttachedToWindow } ?: findWebView(content)) ?: return
+    pushSystemBoldTextToWebView(wv, config, force)
+  }
+
   private fun pushInsets(content: View, force: Boolean = false) {
     if (barsStyle.isEmpty()) return
     val wv = currentWebView() ?: findWebView(content) ?: return
@@ -1695,7 +1745,10 @@ class MainActivity : TauriActivity() {
     if (::browserFetchClient.isInitialized) {
       browserFetchClient.onHostResumed()
     }
-    findViewById<View>(android.R.id.content)?.let { pushDynamicColor(it) }
+    findViewById<View>(android.R.id.content)?.let {
+      pushDynamicColor(it)
+      pushSystemBoldText(it)
+    }
     webViewKeptResumedForPip = false
     webViewKeptResumedForBrowserFetch = false
     if (pipExitedAwaitingResume) {
@@ -1825,6 +1878,8 @@ class MainActivity : TauriActivity() {
     insetsAppliedFor = null
     lastPushedInsetsScript = ""
     lastPushedInsetsWebView = null
+    lastPushedBoldTextValue = ""
+    lastPushedBoldTextWebView = null
     backgroundPlayActive = false
     inNativePip = false
     pipNotifiedActive = false
@@ -1854,6 +1909,7 @@ class MainActivity : TauriActivity() {
     ViewCompat.requestApplyInsets(content)
     pushInsets(content)
     pushDynamicColor(content)
+    pushSystemBoldText(content, newConfig)
     content.postDelayed({
       DynamicColorBridge.applySystemBarTheme(window, lastSystemBarDark)
       pushInsets(content)
@@ -2011,6 +2067,7 @@ class MainActivity : TauriActivity() {
   }
   // Also accept projects already generated with previous versions of this bridge.
   const previousPatchedHashes = new Set([
+    "b09ed13318fa4c0fd3675364b791d18f7943b19929f9062e06c1fd11e8ae5d15",
     "9c299f3708da366bd7b17fe181ff77a213ace1a66af1a244ca5122944fd00d7e",
     "52a0435284e8cd76196b4e73ab2f8394f041675f7736af31e6c083aae4e72c31",
     "fd5f83e7377db5344964105d5a5eeaf332c598080ac1820c07e596c65b9f60e4",
