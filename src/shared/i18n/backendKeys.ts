@@ -359,6 +359,7 @@ export const BACKEND_I18N_KEYS = [
   N_("error.sourceImportPreviewExpired"),
   N_("error.sourceIncompatibleApiVersion"),
   N_("error.sourceInputEmpty"),
+  N_("error.sourceBackupTooLarge"),
   N_("error.sourceBundleNotSupportedDirect"),
   N_("error.sourceInvalidId"),
   N_("error.sourceInvalidJson"),

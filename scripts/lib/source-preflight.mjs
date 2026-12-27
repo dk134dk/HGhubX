@@ -210,10 +210,17 @@ function validVersion(value) {
 const INTERNAL_WEBVIEW_HOSTS = new Set(["tauri.localhost", "hg.localhost", "ipc.localhost"]);
 const RESERVED_LOCAL_SUFFIXES = ["localhost", "local", "internal", "home.arpa"];
 
+// Opt-in: HG_ALLOW_HTTP_ORIGINS=1 (pack-source --allow-http) accepts http
+// origins/wildcards for HTTP-only backends used with HGhubX compat mode.
+// Default behavior is unchanged (HTTPS only).
+const allowHttpOrigins = () => process.env.HG_ALLOW_HTTP_ORIGINS === "1";
+
 function parseWildcardOrigin(raw) {
   if (/[\p{Cc}\s]/u.test(raw)) return null;
-  if (!/^https:\/\/\*\./i.test(raw)) return null;
-  const rest = raw.slice(10);
+  const isHttpsWildcard = /^https:\/\/\*\./i.test(raw);
+  const isHttpWildcard = allowHttpOrigins() && /^http:\/\/\*\./i.test(raw);
+  if (!isHttpsWildcard && !isHttpWildcard) return null;
+  const rest = raw.slice(isHttpsWildcard ? 10 : 9);
   if (!rest || rest.length > 253 || rest.startsWith(".") || rest.endsWith(".") || /[^\x00-\x7f]/.test(rest)) {
     return null;
   }
@@ -247,7 +254,8 @@ function urls(value, field, max, allowWildcard = false) {
     const path = `${field}[${index}]`;
     const raw = string(entry, path);
     if (/\p{Cc}/u.test(raw)) fail(path, "地址不得包含控制字符");
-    if (allowWildcard && /^https:\/\/\*\./i.test(raw)) {
+    if (allowWildcard && (/^https:\/\/\*\./i.test(raw)
+      || (allowHttpOrigins() && /^http:\/\/\*\./i.test(raw)))) {
       if (!parseWildcardOrigin(raw)) {
         fail(path, "通配符地址必须为 https://*.<domain>.<tld>（至少两级域名，不含端口、路径或认证信息）");
       }
@@ -262,7 +270,9 @@ function urls(value, field, max, allowWildcard = false) {
     } catch {
       fail(path, "必须是有效的 HTTPS 地址");
     }
-    if (url.protocol !== "https:" || !url.hostname || url.username || url.password) {
+    const protocolOk = url.protocol === "https:"
+      || (allowHttpOrigins() && url.protocol === "http:");
+    if (!protocolOk || !url.hostname || url.username || url.password) {
       fail(path, "必须是带主机名且不含认证信息的 HTTPS 地址");
     }
     const host = url.hostname.replace(/\.+$/u, "").toLowerCase();
@@ -650,7 +660,8 @@ export function validateSourcePackage(pkg) {
       urls(media.imageHosts, "manifest.media.imageHosts", 64, true);
       for (let i = 0; i < media.imageHosts.length; i++) {
         const raw = media.imageHosts[i];
-        if (/^https:\/\/\*\./i.test(raw)) continue;
+        if (/^https:\/\/\*\./i.test(raw)
+          || (allowHttpOrigins() && /^http:\/\/\*\./i.test(raw))) continue;
         const parsed = new URL(raw);
         if (isDisallowedPrivateOrLocalHost(parsed.hostname)) {
           fail(`manifest.media.imageHosts[${i}]`, "不能使用内网、回环或保留主机");

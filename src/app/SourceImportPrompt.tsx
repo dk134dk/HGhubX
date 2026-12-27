@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   api,
   isMobile,
@@ -36,9 +36,20 @@ import {
   ILockF,
   IRefresh,
 } from "../shared/ui/icons";
-import { Button } from "../shared/ui/ios/controls";
+import { Button, Input } from "../shared/ui/ios/controls";
 import { DialogHeader, Modal, Sheet } from "../shared/ui/ui";
 import SourceCheckbox from "../features/settings/SourceCheckbox";
+import {
+  applyImportGroupTarget,
+  EMPTY_ORGANIZATION,
+  organizationEntry,
+  readSourceOrganization,
+  SOURCE_GROUP_NAME_LIMIT,
+  updateSourceOrganization,
+  type ImportGroupTarget,
+  type SourceOrganization,
+} from "../shared/model/sourceOrganization";
+import { useSourceOrganization } from "../shared/model/useSourceOrganization";
 import "./source-import-preview.css";
 
 const SubscriptionPicker = lazy(() => import("../features/settings/SubscriptionPicker"));
@@ -100,10 +111,12 @@ function SinglePreviewDetails({
   item,
   input,
   toast,
+  children,
 }: {
   item: SourcePreviewItem;
   input: string;
   toast: (msg: string, tone?: "ok" | "info") => void;
+  children?: ReactNode;
 }) {
   const [showAllDomains, setShowAllDomains] = useState(false);
   const sig = previewSignatureMeta(item.signature);
@@ -171,8 +184,67 @@ function SinglePreviewDetails({
         </section>
       )}
 
+      {children}
+
       <RawSourceDisclosure input={input} toast={toast} />
     </>
+  );
+}
+
+/** 导入到分组选择器：不分组 / 已有自定义分组 / 新建分组（bundle 另有保持现状）。 */
+function ImportGroupPicker({
+  organization,
+  target,
+  onChange,
+  showKeep,
+  busy,
+}: {
+  organization: SourceOrganization;
+  target: ImportGroupTarget;
+  onChange: (target: ImportGroupTarget) => void;
+  showKeep: boolean;
+  busy: boolean;
+}) {
+  const chip = (key: string, selected: boolean, label: string, onClick: () => void) => (
+    <button
+      key={key}
+      type="button"
+      disabled={busy}
+      aria-pressed={selected}
+      className={`hg-imp-chip is-selectable pressable${selected ? " is-selected" : ""}`}
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <section className="hg-imp-section">
+      <div className="hg-imp-eyebrow">{tr("source.importGroupTitle")}</div>
+      <div className="hg-imp-chips" role="group" aria-label={tr("source.importGroupTitle")}>
+        {showKeep && chip("keep", target.kind === "keep", tr("source.importGroupKeep"), () => onChange({ kind: "keep" }))}
+        {chip("none", target.kind === "none", tr("source.importGroupNone"), () => onChange({ kind: "none" }))}
+        {organization.groups.map((group) => chip(
+          group.id,
+          target.kind === "group" && target.groupId === group.id,
+          group.name,
+          () => onChange({ kind: "group", groupId: group.id }),
+        ))}
+        {chip("new", target.kind === "new", tr("settings.newGroup"), () => {
+          if (target.kind !== "new") onChange({ kind: "new", name: "" });
+        })}
+      </div>
+      {target.kind === "new" && (
+        <Input
+          value={target.name}
+          disabled={busy}
+          maxLength={SOURCE_GROUP_NAME_LIMIT}
+          placeholder={tr("settings.groupName")}
+          aria-label={tr("settings.groupName")}
+          onChange={(event) => onChange({ kind: "new", name: event.currentTarget.value })}
+          className="hg-imp-group-input"
+        />
+      )}
+    </section>
   );
 }
 
@@ -195,6 +267,8 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
   const [previewError, setPreviewError] = useState("");
   const [preview, setPreview] = useState<SourceImportPreview | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const organization = useSourceOrganization();
+  const [groupTarget, setGroupTarget] = useState<ImportGroupTarget>({ kind: "keep" });
 
   const busyRef = useRef(false);
   const autoStartedRef = useRef(false);
@@ -265,6 +339,14 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
       setPreview(res);
       if (res.kind === "bundle") {
         setSelectedIds(new Set(res.items.map((item) => item.id)));
+        // bundle 里各源现有归属可能不同，默认保持现状，选了才统一应用。
+        setGroupTarget({ kind: "keep" });
+      } else {
+        // 单源默认选中它现在的分组（未分组则为不分组），重新导入不踢出分组。
+        let current: SourceOrganization = EMPTY_ORGANIZATION;
+        try { current = readSourceOrganization(); } catch { /* 组织数据损坏时按未分组处理 */ }
+        const groupId = organizationEntry(current, res.item.id).groupId;
+        setGroupTarget(groupId ? { kind: "group", groupId } : { kind: "none" });
       }
     } catch (e) {
       if (!mountedRef.current || previewReqRef.current !== reqId) return;
@@ -280,6 +362,17 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
     if (!isDeepLink) return;
     void loadPreview();
   }, [isDeepLink, loadPreview]);
+
+  // 导入成功后、关卡片与通知刷新之前落分组，保证列表刷新时归属已生效。
+  const applyGroupTarget = useCallback((ids: readonly string[]): boolean => {
+    if (!ids.length || groupTarget.kind === "keep") return true;
+    try {
+      updateSourceOrganization((state) => applyImportGroupTarget(state, ids, groupTarget));
+      return true;
+    } catch {
+      return false;
+    }
+  }, [groupTarget]);
 
   const handleResolveOutcome = useCallback((res: SourceResolveResult) => {
     if (res.kind === "subscription") {
@@ -298,24 +391,33 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
         setError(failedNote || tr("common.failed"));
         return;
       }
+      const grouped = applyGroupTarget(res.imported.map((summary) => summary.id));
       activePreviewIdRef.current = null;
       close();
       notifySourceChanged();
       toast(
-        res.failed.length > 0
-          ? tr("app.importedVideoSourcesFailed", res.imported.length, res.failed.length)
-          : tr("app.importedVideoSources", res.imported.length),
-        res.failed.length > 0 ? "info" : "ok",
+        !grouped
+          ? tr("source.couldNotSaveVideoSourcePreferences")
+          : res.failed.length > 0
+            ? tr("app.importedVideoSourcesFailed", res.imported.length, res.failed.length)
+            : tr("app.importedVideoSources", res.imported.length),
+        !grouped || res.failed.length > 0 ? "info" : "ok",
       );
       onImported();
       return;
     }
+    const grouped = applyGroupTarget([res.summary.id]);
     activePreviewIdRef.current = null;
     close();
     notifySourceChanged();
-    toast(tr("common.importedV", res.summary.name, res.summary.version), "ok");
+    toast(
+      grouped
+        ? tr("common.importedV", res.summary.name, res.summary.version)
+        : tr("source.couldNotSaveVideoSourcePreferences"),
+      grouped ? "ok" : "info",
+    );
     onImported();
-  }, [close, toast, onImported]);
+  }, [close, toast, onImported, applyGroupTarget]);
 
   const confirmImport = useCallback(async () => {
     if (busyRef.current || readError) return;
@@ -339,6 +441,16 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
     }
 
     if (!preview || preview.kind === "subscription") return;
+    if (groupTarget.kind === "new") {
+      const name = groupTarget.name.trim().replace(/\s+/g, " ");
+      const duplicate = organization.groups.some(
+        (group) => group.name.normalize("NFKC").toLowerCase() === name.normalize("NFKC").toLowerCase(),
+      );
+      if (!name || duplicate) {
+        setError(tr("settings.enterAUniqueGroupName"));
+        return;
+      }
+    }
     const ids = preview.kind === "bundle" ? Array.from(selectedIds) : null;
     if (preview.kind === "bundle" && (!ids || ids.length === 0)) return;
     busyRef.current = true;
@@ -359,7 +471,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
       busyRef.current = false;
       setBusy(false);
     }
-  }, [readError, file, input, preview, selectedIds, handleResolveOutcome]);
+  }, [readError, file, input, preview, selectedIds, handleResolveOutcome, groupTarget, organization.groups]);
 
   useEffect(() => {
     if (!autoFile || autoStartedRef.current) return;
@@ -665,7 +777,15 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
                   <span>{error}</span>
                 </div>
               )}
-              <SinglePreviewDetails item={item} input={input} toast={toast} />
+              <SinglePreviewDetails item={item} input={input} toast={toast}>
+                <ImportGroupPicker
+                  organization={organization}
+                  target={groupTarget}
+                  onChange={setGroupTarget}
+                  showKeep={false}
+                  busy={busy}
+                />
+              </SinglePreviewDetails>
             </div>
 
             <footer className="hg-imp-footer">
@@ -839,6 +959,14 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
                 );
               })}
             </div>
+
+            <ImportGroupPicker
+              organization={organization}
+              target={groupTarget}
+              onChange={setGroupTarget}
+              showKeep
+              busy={busy}
+            />
 
             {preview.invalid.length > 0 && (
               <div className="hg-imp-invalid-note" role="status">
