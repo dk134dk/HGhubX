@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, APP_VERSION, isMobile, platform } from "../../shared/api/api";
-import { tr, useLocale } from "../../shared/i18n";
+import { Channel } from "@tauri-apps/api/core";
+import { api, APP_VERSION, isMobile, platform, type DualReleaseInfo, type DualUpdateInfo } from "../../shared/api/api";
+import { formatUserError } from "../../shared/api/errorFormat";
+import { N_, tr, useLocale } from "../../shared/i18n";
 import { registerOverlayBack } from "../../shared/lib/back";
 import { copyText } from "../../shared/lib/clipboard";
-import { checkAppUpdate, openAppUpdateDialog, useAppUpdate } from "../../shared/model/appUpdater";
 import { useToast } from "../../shared/model/store";
 import { useEdgeSwipeBack } from "../../shared/ui/hooks/useEdgeSwipeBack";
 import { IBack, IChevR, IInfo, ILink, ILockF, IRefresh, ISendF, Logo } from "../../shared/ui/icons";
@@ -12,6 +13,7 @@ import { Button } from "../../shared/ui/ios/controls";
 import { useDialogFocusTrap } from "../../shared/ui/ios/dialogFocus";
 import { Loader } from "../../shared/ui/ios/effects";
 import { DialogHeader, Modal } from "../../shared/ui/ui";
+import ReleaseNotes from "./ReleaseNotes";
 import "./about-view.css";
 
 const REPO_URL = "https://github.com/zxsos/HGhubX";
@@ -76,7 +78,9 @@ export default function AboutView({
 }) {
   useLocale();
   const toast = useToast();
-  const appUpdate = useAppUpdate();
+  const [dual, setDual] = useState<DualUpdateInfo | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadPct, setDownloadPct] = useState<number | null>(null);
   const [checking, setChecking] = useState(false);
   const checkingRef = useRef(false);
   const subpageRef = useRef<HTMLDivElement>(null);
@@ -131,18 +135,112 @@ export default function AboutView({
     checkingRef.current = true;
     setChecking(true);
     try {
-      const info = await checkAppUpdate();
-      if (info.has_update) {
-        openAppUpdateDialog(info);
-      } else {
-        toast(tr("update.alreadyOnLatestVersionV", info.current), "ok");
-      }
+      setDual(await api.checkDualUpdates());
     } catch {
       toast(tr("update.updateCheckFailed"), "info");
     } finally {
       checkingRef.current = false;
       setChecking(false);
     }
+  };
+
+  const installForkUpdate = async (fork: DualReleaseInfo) => {
+    if (!fork.tag || downloading) return;
+    setDownloading(true);
+    setDownloadPct(null);
+    try {
+      const onProgress = new Channel<{ phase: string; percent: number | null }>((event) => {
+        setDownloadPct(event.percent);
+      });
+      const downloaded = await api.downloadForkAndroidUpdate(fork.tag, onProgress);
+      if (!downloaded.ok) throw new Error("update not ready");
+      const bridge = (window as Window & {
+        __HG_ANDROID__?: { installCachedUpdate?: () => string };
+      }).__HG_ANDROID__;
+      const outcome = typeof bridge?.installCachedUpdate === "function"
+        ? bridge.installCachedUpdate()
+        : "failed";
+      if (outcome === "launched") {
+        toast(tr("update.confirmTheUpdateInTheSystem"), "ok");
+      } else if (outcome === "permission_requested") {
+        toast(tr("update.allowInstallationFromThisAppThen"), "info");
+      } else {
+        toast(tr("update.couldNotOpenSystemInstaller"), "info");
+      }
+    } catch (error) {
+      toast(formatUserError(error, N_("update.downloadOrVerificationFailed")), "info");
+    } finally {
+      setDownloading(false);
+      setDownloadPct(null);
+    }
+  };
+
+  const renderDualSection = (info: DualReleaseInfo, kind: "fork" | "upstream") => {
+    const title = kind === "fork" ? tr("update.forkRepoTitle") : tr("update.upstreamRepoTitle");
+    if (info.error || !info.latest) {
+      return (
+        <div className="hg-about-dual-section">
+          <div className="hg-about-dual-head">
+            <span className="hg-about-dual-title">{title}</span>
+            <span className="hg-about-dual-repo">{info.repo}</span>
+          </div>
+          <p className="hg-about-dual-error">
+            {`${tr("update.updateCheckFailed")}：${formatUserError(info.error ?? "", N_("update.updateCheckFailed"))}`}
+          </p>
+        </div>
+      );
+    }
+    const status = kind === "fork"
+      ? (info.has_update ? tr("update.forkUpdateAvailable", info.latest) : tr("update.forkUpToDate", info.latest))
+      : tr("update.upstreamLatestV", info.latest);
+    return (
+      <div className="hg-about-dual-section">
+        <div className="hg-about-dual-head">
+          <span className="hg-about-dual-title">{title}</span>
+          <span className="hg-about-dual-repo">{info.repo}</span>
+        </div>
+        <div className="hg-about-dual-status">
+          {info.has_update && <span className="hg-about-update-dot" aria-hidden="true" />}
+          <span>{status}</span>
+          {info.published_at && <span className="hg-about-dual-date">{info.published_at.slice(0, 10)}</span>}
+        </div>
+        {!!info.notes && (
+          <div className="hg-about-dual-notes">
+            <ReleaseNotes notes={info.notes} />
+          </div>
+        )}
+        <div className="hg-about-dual-actions">
+          {kind === "fork" && info.has_update && platform === "android" && info.apk_asset && (
+            downloading ? (
+              <Button variant="secondary" onClick={() => void api.cancelForkAndroidUpdate().catch(() => {})}>
+                {downloadPct != null ? tr("update.downloadingPercent", downloadPct) : tr("update.downloading")}
+                {` · ${tr("tv.cancelDownload")}`}
+              </Button>
+            ) : (
+              <Button variant="primary" onClick={() => void installForkUpdate(info)}>
+                {tr("update.downloadAndInstall")}
+              </Button>
+            )
+          )}
+          {kind === "fork" && info.has_update && platform !== "android" && info.portable_asset && (
+            <Button
+              variant="primary"
+              onClick={() => void openExternal(info.portable_asset!.url, tr("update.downloadUrlCopiedPasteInBrowser"))}
+            >
+              {tr("update.downloadPortable")}
+            </Button>
+          )}
+          {info.url && (
+            <Button
+              variant="secondary"
+              onClick={() => void openExternal(info.url!, tr("update.downloadUrlCopiedPasteInBrowser"))}
+            >
+              {tr("update.openInBrowser")}
+            </Button>
+          )}
+        </div>
+      </div>
+    );
   };
 
   const brandCardContent = (
@@ -166,36 +264,27 @@ export default function AboutView({
           </Button>
         </div>
 
-        {appUpdate?.has_update ? (
-          <Button
-            className="hg-about-update-bar is-available"
-            onClick={() => openAppUpdateDialog(appUpdate)}
-          >
-            <span className="hg-about-update-left">
-              <span className="hg-about-update-dot" aria-hidden="true" />
-              <span className="hg-about-update-text">{tr("common.newVersionV", appUpdate.latest)}</span>
-            </span>
-            <span className="hg-about-update-right">
-              <span>{tr("update.update")}</span>
-              <IChevR size={14} />
-            </span>
-          </Button>
-        ) : (
-          <Button
-            className="hg-about-update-bar"
-            disabled={checking}
-            onClick={() => void handleCheckUpdate()}
-          >
-            <span className="hg-about-update-left">
-              {checking ? <Loader label={tr("update.checking")} className="size-4" /> : <IRefresh size={15} className="text-mut" />}
-              <span className="hg-about-update-text">{checking ? tr("update.checking") : tr("common.checkForUpdates")}</span>
-            </span>
-            <span className="hg-about-update-right text-dim">
-              <IChevR size={14} />
-            </span>
-          </Button>
-        )}
+        <Button
+          className="hg-about-update-bar"
+          disabled={checking}
+          onClick={() => void handleCheckUpdate()}
+        >
+          <span className="hg-about-update-left">
+            {checking ? <Loader label={tr("update.checking")} className="size-4" /> : <IRefresh size={15} className="text-mut" />}
+            <span className="hg-about-update-text">{checking ? tr("update.checking") : tr("common.checkForUpdates")}</span>
+          </span>
+          <span className="hg-about-update-right text-dim">
+            <IChevR size={14} />
+          </span>
+        </Button>
       </div>
+
+      {dual && (
+        <>
+          {renderDualSection(dual.fork, "fork")}
+          {renderDualSection(dual.upstream, "upstream")}
+        </>
+      )}
 
       <div className="hg-about-quick-grid">
         <Button

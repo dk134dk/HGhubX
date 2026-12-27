@@ -600,3 +600,35 @@ html.theme-dynamic .hg-about-meta-row.ios-button:not(:disabled):active {
     transition: none !important;
   }
 }
+
+/* Fork dual-repo manual update check */
+.hg-about-dual-section {
+  background: var(--p-s2);
+  border: 1px solid var(--ios-edge);
+  border-radius: var(--r-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hg-about-dual-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.hg-about-dual-title { font-size: 13px; font-weight: var(--hg-fw-650, 650); color: var(--p-on); }
+.hg-about-dual-repo { font-size: 11px; color: var(--p-mut); font-variant-numeric: tabular-nums; }
+.hg-about-dual-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--p-on);
+  font-variant-numeric: tabular-nums;
+}
+.hg-about-dual-date { margin-left: auto; font-size: 11px; color: var(--p-mut); }
+.hg-about-dual-error { margin: 0; font-size: 12px; color: var(--p-mut); line-height: 1.5; word-break: break-word; }
+.hg-about-dual-notes { max-height: 180px; overflow: hidden; display: flex; }
+.hg-about-dual-notes .release-notes { overflow-y: auto; max-height: 180px; width: 100%; }
+.hg-about-dual-actions { display: flex; flex-wrap: wrap; gap: 8px; }

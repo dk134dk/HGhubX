@@ -54,11 +54,15 @@ if (!m) {
 }
 
 const [, major, minor, patch] = m.map(Number);
-if (minor > 999 || patch > 999) {
-  console.error("minor / patch 超过 999，versionCode 会撞车，换个号");
+// Fork 自用版 -dk.N 必须进 versionCode，否则 dk.2 -> dk.3 同号，Android
+// 原生安装校验（archiveVersion > installedVersion）会拒绝覆盖安装。
+const dkMatch = /-dk\.(\d+)(?:[-+].*)?$/.exec(raw);
+const dk = dkMatch ? Number(dkMatch[1]) : 0;
+if (minor > 999 || patch + dk > 999) {
+  console.error("minor / patch+dk 超过 999，versionCode 会撞车，换个号");
   process.exit(1);
 }
-const versionCode = major * 1_000_000 + minor * 1_000 + patch;
+const versionCode = major * 1_000_000 + minor * 1_000 + patch + dk;
 
 const root = path.resolve(process.cwd());
 

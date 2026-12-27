@@ -684,6 +684,11 @@ export const api = {
   downloadAndroidUpdate: (expectedTag: string, onProgress: Channel<{ phase: string; percent: number | null }>) =>
     invoke<{ ok: boolean }>("download_android_update", { expectedTag, onProgress }),
   cancelAndroidUpdate: () => invoke<void>("cancel_android_update"),
+  /* Fork 双仓库手动检查：自己仓库 dk 版 + 上游正式版（只查看） */
+  checkDualUpdates: () => call<DualUpdateInfo>("check_dual_updates"),
+  downloadForkAndroidUpdate: (expectedTag: string, onProgress: Channel<{ phase: string; percent: number | null }>) =>
+    invoke<{ ok: boolean }>("download_fork_android_update", { expectedTag, onProgress }),
+  cancelForkAndroidUpdate: () => invoke<void>("cancel_fork_android_update"),
   desktopUpdateCapability: () => invoke<DesktopUpdateCapability | null>("desktop_update_capability"),
   reserveDesktopUpdate: () => invoke<{ attemptId: number }>("reserve_desktop_update"),
   installDesktopUpdate: (expectedTag: string, attemptId: number, onProgress: Channel<DesktopUpdateProgress>) =>
@@ -782,6 +787,27 @@ export type DesktopUpdateCapability = { kind: "nsis" | "app" | "deb" | "rpm" } |
 export type DesktopUpdateProgress = {
   phase: "connecting" | "downloading" | "verifying" | "installing" | "ready";
   percent: number | null;
+};
+
+export type DualReleaseInfo = {
+  repo: string;
+  latest?: string;
+  tag?: string;
+  has_update?: boolean;
+  url?: string;
+  name?: string;
+  published_at?: string;
+  notes?: string;
+  apk_asset?: UpdateAsset | null;
+  portable_asset?: UpdateAsset | null;
+  /** 后端 i18n 错误信封，展示前经 formatUserError 解码 */
+  error?: string;
+};
+
+export type DualUpdateInfo = {
+  current: string;
+  fork: DualReleaseInfo;
+  upstream: DualReleaseInfo;
 };
 
 export type UpdateInfo = {
