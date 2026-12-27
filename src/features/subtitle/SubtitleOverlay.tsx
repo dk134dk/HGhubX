@@ -24,6 +24,7 @@ export function subtitleTextStyle(style: ReturnType<typeof useSubtitleStyle>, fo
     color: style.color,
     textShadow: shadow,
     backgroundColor: style.background ? `rgba(0,0,0,${style.backgroundOpacity})` : undefined,
+    opacity: style.opacity,
   };
 }
 

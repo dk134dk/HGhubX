@@ -2232,6 +2232,7 @@
     "source.updatedToV": "已更新至 v{0}",
     "source.workingOnly": "僅看可用",
     "subtitle.background": "背景",
+    "subtitle.opacity": "字幕不透明度",
     "subtitle.backgroundOpacity": "背景不透明度",
     "subtitle.bold": "粗體",
     "subtitle.bottomOffset": "底部距離",

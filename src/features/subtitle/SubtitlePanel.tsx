@@ -180,7 +180,7 @@ export function SubtitlePanel({
         <div className="subtitle-panel-section">
           <div className="subtitle-panel-title">{tr("subtitle.style")}</div>
           <div className="subtitle-preview">
-            <span className="subtitle-overlay-text" style={subtitleTextStyle(style, fontFamily)}>
+            <span className="subtitle-overlay-text" style={{ ...subtitleTextStyle(style, fontFamily), fontSize: Math.min(style.fontSize, 26) }}>
               {tr("subtitle.previewText")}
             </span>
           </div>
@@ -233,6 +233,13 @@ export function SubtitlePanel({
               aria-label={tr("subtitle.fontSize")}
               onChange={(e) => setSubtitleStyle({ fontSize: Number(e.target.value) })} />
             <span className="tabular-nums w-8 text-right">{style.fontSize}</span>
+          </label>
+          <label className="subtitle-row">
+            <span className="subtitle-row-label">{tr("subtitle.opacity")}</span>
+            <Input type="range" min={0.1} max={1} step={0.05} value={style.opacity}
+              aria-label={tr("subtitle.opacity")}
+              onChange={(e) => setSubtitleStyle({ opacity: Number(e.target.value) })} />
+            <span className="tabular-nums w-10 text-right">{Math.round(style.opacity * 100)}%</span>
           </label>
           <div className="subtitle-row">
             <span className="subtitle-row-label">{tr("subtitle.color")}</span>

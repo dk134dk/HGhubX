@@ -2232,6 +2232,7 @@
     "source.updatedToV": "Updated to v{0}",
     "source.workingOnly": "Working only",
     "subtitle.background": "Background",
+    "subtitle.opacity": "Subtitle opacity",
     "subtitle.backgroundOpacity": "Background opacity",
     "subtitle.bold": "Bold",
     "subtitle.bottomOffset": "Bottom offset",

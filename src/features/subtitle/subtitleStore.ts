@@ -14,6 +14,7 @@ export type SubtitleStyle = {
   backgroundOpacity: number; // 0..1
   bottomOffset: number; // px above player bottom
   bold: boolean;
+  opacity: number; // 0.1..1, whole subtitle text incl. outline/background
 };
 
 export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = {
@@ -25,6 +26,7 @@ export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = {
   backgroundOpacity: 0.55,
   bottomOffset: 48,
   bold: true,
+  opacity: 1,
 };
 
 export type SubtitleMemoryEntry = {
@@ -52,6 +54,7 @@ function loadStyle(): SubtitleStyle {
       outlineWidth: clampNum(parsed.outlineWidth, 0, 6, DEFAULT_SUBTITLE_STYLE.outlineWidth),
       backgroundOpacity: clampNum(parsed.backgroundOpacity, 0, 1, DEFAULT_SUBTITLE_STYLE.backgroundOpacity),
       bottomOffset: clampNum(parsed.bottomOffset, 0, 240, DEFAULT_SUBTITLE_STYLE.bottomOffset),
+      opacity: clampNum(parsed.opacity, 0.1, 1, DEFAULT_SUBTITLE_STYLE.opacity),
     };
   } catch {
     return { ...DEFAULT_SUBTITLE_STYLE };
