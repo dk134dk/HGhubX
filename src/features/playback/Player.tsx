@@ -160,6 +160,7 @@ export default function Player({
     scopeKey: `${scopeKey ?? ""}:${src}`,
     title: `${mediaMeta?.title ?? ""} ${(() => { try { return decodeURIComponent(src); } catch { return src; } })()}`,
     duration,
+    autoSearch: active,
   });
   const [scrubbing, setScrubbing] = useState(false);
   const [controlsHidden, setControlsHidden] = useState(false);

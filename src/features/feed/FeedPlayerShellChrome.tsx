@@ -179,6 +179,7 @@ export function FeedPlayerShellChrome({
     scopeKey: `${playKey}:${curId}:${curEp}`,
     title: [meta.episodeTitle, meta.title, meta.desc, ...(meta.tags ?? []), ...(meta.episodes ?? []).map((e) => e.title)].filter(Boolean).join(" "),
     duration,
+    autoSearch: active && kind === "video",
   });
   const { capabilities, lineEpoch, activeSource } = useSourceState();
   const { hiddenPlaybackButtons } = usePreferences();

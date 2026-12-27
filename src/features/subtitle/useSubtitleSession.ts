@@ -60,8 +60,10 @@ export function useSubtitleSession(opts: {
   scopeKey: string;
   title: string;
   duration: number;
+  /** Auto-search and load subtitles as soon as a code is detected. */
+  autoSearch?: boolean;
 }): SubtitleSession {
-  const { scopeKey, title, duration } = opts;
+  const { scopeKey, title, duration, autoSearch = false } = opts;
   const [code, setCode] = useState<string | null>(() => detectCode(title));
   const [cues, setCues] = useState<SubtitleCue[]>([]);
   const [enabled, setEnabled] = useState(true);
@@ -203,6 +205,17 @@ export function useSubtitleSession(opts: {
       if (gen === genRef.current) setSearching(false);
     }
   }, [code, loadCandidate, selectCandidate]);
+
+  // Default-on: once a code is detected for the active video, search and
+  // load the best subtitle without waiting for the subtitle button.
+  const autoSearchedForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!autoSearch || !code) return;
+    const key = `${scopeKey}:${code}`;
+    if (autoSearchedForRef.current === key) return;
+    autoSearchedForRef.current = key;
+    void searchOnline();
+  }, [autoSearch, code, scopeKey, searchOnline]);
 
   const loadLocalFile = useCallback(async (file: File) => {
     const gen = genRef.current;
