@@ -58,6 +58,11 @@ export function useFsIdle(
     }, options.current.delaySecs * 1000);
   }, [isDesktop, rootRef, stop]);
   const wake = useCallback(() => { setIdle(false); arm(); }, [arm]);
+  // Gesture activity (double-tap seek, scrub, brightness/volume) must not
+  // reveal hidden controls: only restart the hide timer while visible.
+  const poke = useCallback(() => {
+    if (phaseRef.current === "visible") arm();
+  }, [arm]);
   const onPointerMove = useCallback(() => {
     if (!isDesktop) return;
     const now = performance.now();
@@ -96,5 +101,5 @@ export function useFsIdle(
     "data-idle-controls": phase,
     style: { "--idle-controls-opacity": fadeOpacity } as CSSProperties,
   };
-  return { idle, setIdle, wake, arm, phase, fadeOpacity, stageProps };
+  return { idle, setIdle, wake, arm, poke, phase, fadeOpacity, stageProps };
 }

@@ -34,6 +34,8 @@ type Args = {
   setIdle: Dispatch<SetStateAction<boolean>>;
   arm: () => void;
   wake: () => void;
+  /** Restart hide timer without revealing hidden controls. */
+  poke: () => void;
   swipeEp: boolean;
   kind: "video" | "post";
   curId: number;
@@ -57,7 +59,7 @@ type Args = {
 
 export function useFeedTouchGestures({
   videoRef, pinchRef, zoomStageRef, playbackClock, isDesktop, active, controlsLocked, setControlsLocked, showHoldGuide, holdEnabled, rate,
-  rotated, fs, clean, setClean, idle, autoIdle, setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap,
+  rotated, fs, clean, setClean, idle, autoIdle, setIdle, arm, wake, poke, swipeEp, kind, curId, epMap, setEpMap,
   episodesLength, go, dragFeed, settleDrag, duration, seekSensitivitySecs, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast,
 }: Args) {
   const activeRef = useRef(active);
@@ -317,8 +319,7 @@ export function useFeedTouchGestures({
     }
     if (gesture.current || e.button !== 0) return;
     const revealOnly = autoIdle && !clean && !idle;
-    if (revealOnly) wake();
-    else arm();
+    poke();
     lastMoveArmAtRef.current = Date.now();
     const width = point.width || 1;
     const zone = getGestureZone(point.x, point.width);
@@ -363,7 +364,7 @@ export function useFeedTouchGestures({
       const now = Date.now();
       if (now - lastMoveArmAtRef.current >= 200) {
         lastMoveArmAtRef.current = now;
-        arm();
+        poke();
       }
       pointersRef.current.set(e.pointerId, { x: point.x, y: point.y });
     }
@@ -429,7 +430,7 @@ export function useFeedTouchGestures({
         };
         g.scrubFrame = window.requestAnimationFrame(expandTick);
         clearTap();
-        wake();
+        poke();
         videoRef.current?.pause();
       } else if (Math.abs(dy) > 14) {
         if (g.timer) window.clearTimeout(g.timer);
@@ -463,7 +464,7 @@ export function useFeedTouchGestures({
     if (e) {
       // A normal pointerup is followed by lostpointercapture; do not cancel its pending double tap.
       if (!pointersRef.current.delete(e.pointerId)) return;
-      arm();
+      poke();
     }
     if (pointersRef.current.size < 2 && pinchRef.current) {
       pinchRef.current = null;
@@ -542,7 +543,7 @@ export function useFeedTouchGestures({
       const first = lastTapRef.current;
       clearTap();
       if (first && first.zone === g.zone && Math.hypot(first.clientX - g.clientX, first.clientY - g.clientY) <= 48) {
-        arm();
+        poke();
         if (g.zone === "center") videoRef.current?.toggle();
         else jump(g.zone);
       } else {
@@ -554,7 +555,8 @@ export function useFeedTouchGestures({
           clean, idle, x: g.x, y: g.y, clientX: g.clientX, clientY: g.clientY, zone: g.zone,
           timer: window.setTimeout(() => {
             lastTapRef.current = null;
-            if (revealOnly || !activeRef.current) return;
+            if (!activeRef.current) return;
+            if (revealOnly) { wake(); return; }
             setClean(nextClean);
             if (wasFs) setIdle(nextIdle);
           }, DOUBLE_TAP_MS),

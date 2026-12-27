@@ -119,7 +119,7 @@ export default function Feed({
 
   const [barScrubbing, setBarScrubbing] = useState(false);
   const [desktopScrubbing, setDesktopScrubbing] = useState(false);
-  const { idle, setIdle, wake, arm, phase, fadeOpacity, stageProps } = useFsIdle(isDesktop, fs, prefs.fsIdleSecs, prefs.idleControlsTransparency,
+  const { idle, setIdle, wake, arm, poke, phase, fadeOpacity, stageProps } = useFsIdle(isDesktop, fs, prefs.fsIdleSecs, prefs.idleControlsTransparency,
     playerRootRef, !active || paused || waiting || !duration || !!err || controlsLocked || barScrubbing || desktopScrubbing || !!panel || !!quickMenu || tagMenu || searching || shortcutsOpen);
   useHomeNavIdle(!isDesktop && mode === "home" && active && effectiveVideoIds.length > 0, phase, fadeOpacity, arm);
   const chromeIdle = idle || phase === "hidden" || controlsLocked;
@@ -276,13 +276,13 @@ export default function Feed({
   } = useFeedTouchGestures({
     videoRef, pinchRef, zoomStageRef, playbackClock, isDesktop, active, controlsLocked, setControlsLocked, showHoldGuide, rate,
     rotated, fs, clean, setClean, idle, autoIdle: phase !== "visible", setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap: episodeState.setEpMap,
-    episodesLength: episodes.length, go, dragFeed, settleDrag, duration, seekSensitivitySecs: prefs.seekSensitivitySecs, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
+    episodesLength: episodes.length, go, dragFeed, settleDrag, duration, poke, seekSensitivitySecs: prefs.seekSensitivitySecs, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast: showEpisodeToast,
     holdEnabled: !isDesktop && allowed && !panel && !tagMenu && !searching && orientTransition === "idle",
   });
   const landscapeGestures = useLandscapeGestures({
     enabled: active && ((!isDesktop && fs && (rotated || vpLandscape)) || fullscreen) && !controlsLocked && !panel && !quickMenu && !tagMenu && !searching && !shortcutsOpen && !showHoldGuide && holdSpeed === 0 && orientTransition === "idle",
     brightnessOverrideActive: active && !isDesktop && fs && (rotated || vpLandscape),
-    rotated, isDesktop, volume, muted, setVolume, setMuted, onWake: wake, touchHandlers: { onDown, onMove, onUp },
+    rotated, isDesktop, volume, muted, setVolume, setMuted, onWake: poke, touchHandlers: { onDown, onMove, onUp },
   });
   const pauseEpisodeHintVisible = !isDesktop && fs && active && kind === "video" && paused && !err && !scrubbing && !controlsLocked && episodes.length > 1;
   useStickyToast(pauseEpisodeHintVisible, tr("feed.ep2", curEp, ` / ${episodes.length}`), "playback-hint", "info");
