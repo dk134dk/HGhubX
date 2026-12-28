@@ -15,10 +15,22 @@
  *   `at` wins.
  * - favorites: union per source bucket. Deletions do NOT propagate
  *   (no tombstones in the app data model).
- * - settings: whole-section last-write-wins by settingsUpdatedAt.
+ * - settings: two profiles (desktop / mobile); a device only uploads
+ *   and applies its own platform's profile, the other profile is carried
+ *   through untouched. Within a profile, last-write-wins by
+ *   settingsUpdatedAt. Legacy single-profile bundles are read as the
+ *   current platform's profile.
  */
 
 export type WebDavSectionKey = "sources" | "history" | "favorites" | "settings";
+
+/** Settings are kept per platform class so phone and PC never overwrite
+ *  each other's preferences. */
+export type SettingsPlatform = "desktop" | "mobile";
+
+export type SettingsProfile = { values: Record<string, string>; settingsUpdatedAt: number };
+
+export type SettingsSection = Partial<Record<SettingsPlatform, SettingsProfile>>;
 
 export type WatchProgressRow = { id: number; ep: number; t: number; dur: number; at: number };
 
@@ -43,7 +55,7 @@ export type WebDavBundle = {
       favoriteDetails?: string | null;
       favoriteOrder?: string | null;
     };
-    settings?: { values: Record<string, string>; settingsUpdatedAt: number };
+    settings?: SettingsSection;
   };
 };
 
@@ -85,7 +97,19 @@ export const SYNCED_SETTING_KEYS = [
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 
-export function parseBundle(raw: string): WebDavBundle | null {
+function parseSettingsProfile(value: unknown): SettingsProfile | undefined {
+  if (!isRecord(value) || !isRecord(value.values)
+    || typeof value.settingsUpdatedAt !== "number"
+    || !Number.isFinite(value.settingsUpdatedAt)) return undefined;
+  const values: Record<string, string> = {};
+  for (const key of SYNCED_SETTING_KEYS) {
+    const v = value.values[key];
+    if (typeof v === "string") values[key] = v;
+  }
+  return { values, settingsUpdatedAt: value.settingsUpdatedAt };
+}
+
+export function parseBundle(raw: string, currentPlatform: SettingsPlatform): WebDavBundle | null {
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -105,14 +129,19 @@ export function parseBundle(raw: string): WebDavBundle | null {
       favoriteOrder: typeof s.favorites.favoriteOrder === "string" ? s.favorites.favoriteOrder : null,
     };
   }
-  if (isRecord(s.settings) && isRecord(s.settings.values)
-    && typeof s.settings.settingsUpdatedAt === "number") {
-    const values: Record<string, string> = {};
-    for (const key of SYNCED_SETTING_KEYS) {
-      const v = s.settings.values[key];
-      if (typeof v === "string") values[key] = v;
+  if (isRecord(s.settings)) {
+    const settings: SettingsSection = {};
+    const desktop = parseSettingsProfile(s.settings.desktop);
+    const mobile = parseSettingsProfile(s.settings.mobile);
+    if (desktop) settings.desktop = desktop;
+    if (mobile) settings.mobile = mobile;
+    if (!desktop && !mobile) {
+      // Legacy single-profile bundle: it was written by a device of
+      // (assumed) this platform class, so it lands in that profile.
+      const legacy = parseSettingsProfile(s.settings);
+      if (legacy) settings[currentPlatform] = legacy;
     }
-    sections.settings = { values, settingsUpdatedAt: s.settings.settingsUpdatedAt };
+    if (settings.desktop || settings.mobile) sections.settings = settings;
   }
   return {
     version: 1,
@@ -181,6 +210,29 @@ export function mergeBuckets(
     out[key] = merged;
   }
   return out;
+}
+
+/** The profile this device reads/writes; the other is carried untouched. */
+export function settingsProfileFor(
+  section: SettingsSection | undefined,
+  platform: SettingsPlatform,
+): SettingsProfile | undefined {
+  return section?.[platform];
+}
+
+/**
+ * Build the settings section to upload: replace the current platform's
+ * profile with the locally collected one and carry the other platform's
+ * remote profile through verbatim. A null local profile (settings sync
+ * disabled) leaves both remote profiles untouched.
+ */
+export function mergeSettingsSection(
+  remote: SettingsSection | undefined,
+  platform: SettingsPlatform,
+  local: SettingsProfile | null,
+): SettingsSection | undefined {
+  if (!local) return remote;
+  return { ...remote, [platform]: local };
 }
 
 /** Settings last-write-wins: apply remote only when strictly newer. */

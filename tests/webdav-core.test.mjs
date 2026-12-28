@@ -6,7 +6,9 @@ import {
   mergeBuckets,
   mergeFavoriteIds,
   mergeHistory,
+  mergeSettingsSection,
   parseBundle,
+  settingsProfileFor,
   shouldApplySettings,
   SYNCED_SETTING_KEYS,
 } from "../src/features/webdav/webdavCore.ts";
@@ -57,14 +59,51 @@ run("parseBundle validates and filters setting keys", () => {
     version: 1, updatedAt: 123, deviceId: "dev-x",
     sections: {
       sources: "{\"bundleVersion\":1}",
-      settings: { values: { hghubx_theme: "dark", hghubx_tags_cache_v1: "nope", evil: "x" }, settingsUpdatedAt: 99 },
+      settings: {
+        desktop: { values: { hghubx_theme: "dark", hghubx_tags_cache_v1: "nope", evil: "x" }, settingsUpdatedAt: 99 },
+        mobile: { values: { hghubx_theme: "light" }, settingsUpdatedAt: 88 },
+      },
     },
   });
-  const bundle = parseBundle(raw);
+  const bundle = parseBundle(raw, "desktop");
   assert.equal(bundle.sections.sources, "{\"bundleVersion\":1}");
-  assert.deepEqual(bundle.sections.settings.values, { hghubx_theme: "dark" });
-  assert.equal(parseBundle("not json"), null);
-  assert.equal(parseBundle(JSON.stringify({ version: 2, updatedAt: 1, sections: {} })), null);
+  assert.deepEqual(bundle.sections.settings.desktop.values, { hghubx_theme: "dark" });
+  assert.equal(bundle.sections.settings.desktop.settingsUpdatedAt, 99);
+  assert.deepEqual(bundle.sections.settings.mobile.values, { hghubx_theme: "light" });
+  assert.equal(parseBundle("not json", "desktop"), null);
+  assert.equal(parseBundle(JSON.stringify({ version: 2, updatedAt: 1, sections: {} }), "mobile"), null);
+});
+
+run("parseBundle legacy settings land in current platform profile", () => {
+  const raw = JSON.stringify({
+    version: 1, updatedAt: 123, deviceId: "dev-x",
+    sections: {
+      settings: { values: { hghubx_theme: "dark", evil: "x" }, settingsUpdatedAt: 99 },
+    },
+  });
+  const onMobile = parseBundle(raw, "mobile");
+  assert.deepEqual(onMobile.sections.settings.mobile.values, { hghubx_theme: "dark" });
+  assert.equal(onMobile.sections.settings.desktop, undefined);
+  const onDesktop = parseBundle(raw, "desktop");
+  assert.deepEqual(onDesktop.sections.settings.desktop.values, { hghubx_theme: "dark" });
+  assert.equal(onDesktop.sections.settings.mobile, undefined);
+});
+
+run("mergeSettingsSection keeps other platform profile", () => {
+  const remote = {
+    desktop: { values: { hghubx_theme: "dark" }, settingsUpdatedAt: 100 },
+    mobile: { values: { hghubx_theme: "light" }, settingsUpdatedAt: 90 },
+  };
+  const localMobile = { values: { hghubx_theme: "system" }, settingsUpdatedAt: 200 };
+  const merged = mergeSettingsSection(remote, "mobile", localMobile);
+  assert.deepEqual(merged.mobile, localMobile);
+  assert.deepEqual(merged.desktop, remote.desktop); // carried through untouched
+  assert.equal(settingsProfileFor(merged, "desktop").settingsUpdatedAt, 100);
+  // No remote yet: only own profile is written.
+  assert.deepEqual(mergeSettingsSection(undefined, "desktop", localMobile), { desktop: localMobile });
+  // Settings sync disabled (null local): both remote profiles untouched.
+  assert.deepEqual(mergeSettingsSection(remote, "mobile", null), remote);
+  assert.equal(mergeSettingsSection(undefined, "mobile", null), undefined);
 });
 
 run("backupFileUrl joins under HghubX and encodes", () => {

@@ -14,7 +14,7 @@
  * app start or source switch (in-memory stores are not hot-reloaded).
  */
 
-import { api } from "../../shared/api/api";
+import { api, isMobile } from "../../shared/api/api";
 import { notifySourceChanged } from "../../shared/lib/sourceEvents";
 import { buildSourceBackupMeta, mergeSourceBackupOrganization, parseSourceBackup } from "../../shared/model/sourceBackup";
 import { readSourceOrganization, updateSourceOrganization } from "../../shared/model/sourceOrganization";
@@ -22,13 +22,22 @@ import {
   backupDirUrl,
   backupFileUrl,
   mergeBuckets,
+  mergeSettingsSection,
   parseBundle,
+  settingsProfileFor,
   shouldApplySettings,
   SYNCED_SETTING_KEYS,
   type LibraryBucket,
+  type SettingsPlatform,
+  type SettingsProfile,
+  type SettingsSection,
   type WebDavBundle,
   type WebDavSectionKey,
 } from "./webdavCore";
+
+/** Platform class for the settings profile: by OS, never window width
+ *  (isMobile is UA-based; HarmonyOS PC counts as desktop). */
+const SETTINGS_PLATFORM: SettingsPlatform = isMobile ? "mobile" : "desktop";
 
 export type WebDavConfig = {
   url: string;
@@ -184,7 +193,7 @@ async function applySourcesSection(raw: string): Promise<void> {
   notifySourceChanged(await api.sourceState().catch(() => null));
 }
 
-function collectSettingsSection(): { values: Record<string, string>; settingsUpdatedAt: number } {
+function collectSettingsProfile(): SettingsProfile {
   const values: Record<string, string> = {};
   for (const key of SYNCED_SETTING_KEYS) {
     const value = localStorage.getItem(key);
@@ -193,7 +202,10 @@ function collectSettingsSection(): { values: Record<string, string>; settingsUpd
   return { values, settingsUpdatedAt: readMeta().settingsUpdatedAt };
 }
 
-async function buildBundle(config: WebDavConfig): Promise<WebDavBundle> {
+async function buildBundle(
+  config: WebDavConfig,
+  remoteSettings: SettingsSection | undefined,
+): Promise<WebDavBundle> {
   const sections: WebDavBundle["sections"] = {};
   if (config.sections.sources) sections.sources = await collectSourcesSection();
   const buckets = readBuckets();
@@ -214,7 +226,13 @@ async function buildBundle(config: WebDavConfig): Promise<WebDavBundle> {
       favoriteOrder: localStorage.getItem(FAVORITE_ORDER_KEY),
     };
   }
-  if (config.sections.settings) sections.settings = collectSettingsSection();
+  // Own platform profile from local; the other platform's remote profile
+  // is carried through. Settings sync off: both remote profiles stay.
+  sections.settings = mergeSettingsSection(
+    remoteSettings,
+    SETTINGS_PLATFORM,
+    config.sections.settings ? collectSettingsProfile() : null,
+  );
   return { version: 1, updatedAt: Date.now(), deviceId: readMeta().deviceId, sections };
 }
 
@@ -242,12 +260,13 @@ async function applyBundle(config: WebDavConfig, remote: WebDavBundle): Promise<
     }
   }
   if (bucketsChanged) writeBuckets(buckets);
-  if (config.sections.settings && remote.sections.settings
-    && shouldApplySettings(readMeta().settingsUpdatedAt, remote.sections.settings.settingsUpdatedAt)) {
-    for (const [key, value] of Object.entries(remote.sections.settings.values)) {
+  const remoteProfile = settingsProfileFor(remote.sections.settings, SETTINGS_PLATFORM);
+  if (config.sections.settings && remoteProfile
+    && shouldApplySettings(readMeta().settingsUpdatedAt, remoteProfile.settingsUpdatedAt)) {
+    for (const [key, value] of Object.entries(remoteProfile.values)) {
       localStorage.setItem(key, value);
     }
-    saveMeta({ settingsUpdatedAt: remote.sections.settings.settingsUpdatedAt });
+    saveMeta({ settingsUpdatedAt: remoteProfile.settingsUpdatedAt });
   }
 }
 
@@ -266,14 +285,18 @@ export async function syncWebDavNow(): Promise<void> {
     const fileUrl = backupFileUrl(config.url, config.remotePath);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const got = await api.webdavGet(fileUrl, config.username, config.password);
+      let remoteSettings: SettingsSection | undefined;
       if (got.found && got.body.trim()) {
-        const remote = parseBundle(got.body);
+        const remote = parseBundle(got.body, SETTINGS_PLATFORM);
         if (!remote) throw new Error("WEBDAV_INVALID_BODY");
+        // Keep the remote settings profiles for upload even when the
+        // bundle is our own: the other platform's profile must survive.
+        remoteSettings = remote.sections.settings;
         // Never merge our own just-uploaded bundle back (harmless, but
         // skips a needless source re-import).
         if (remote.deviceId !== readMeta().deviceId) await applyBundle(config, remote);
       }
-      const bundle = await buildBundle(config);
+      const bundle = await buildBundle(config, remoteSettings);
       try {
         // 423 Locked: a previous interrupted upload can leave the file
         // locked briefly (Caddy v1 webdav); wait and retry the PUT once.
@@ -292,7 +315,7 @@ export async function syncWebDavNow(): Promise<void> {
         // empty file; read back so that fails loudly instead of
         // silently losing the backup.
         const check = await api.webdavGet(fileUrl, config.username, config.password);
-        if (!check.found || !check.body.trim() || !parseBundle(check.body)) {
+        if (!check.found || !check.body.trim() || !parseBundle(check.body, SETTINGS_PLATFORM)) {
           throw new Error("WEBDAV_WRITE_EMPTY");
         }
         break;
