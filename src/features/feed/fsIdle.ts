@@ -77,13 +77,20 @@ export function useFsIdle(
   }, [arm, stop, delaySecs, enabled, fs]);
 
   const activity: DOMAttributes<HTMLDivElement> = {
-    onFocusCapture: arm,
+    onFocusCapture: () => { if (isDesktop || phaseRef.current === "visible") arm(); },
     onBlurCapture: arm,
     onPointerMove: isDesktop ? onPointerMove : undefined,
     onWheelCapture: arm,
     onPointerDownCapture(event) {
       const surface = event.target instanceof Element && !!event.target.closest("[data-playback-surface]");
-      if (!isDesktop && surface) return; // The gesture handler must first see the idle state.
+      if (!isDesktop) {
+        // Mobile: pointerdown must never reveal hidden controls (brightness/
+        // volume/seek gestures start with pointerdown on any layer, not just
+        // the playback surface). Only restart the hide timer while visible;
+        // single-tap reveal is handled by the gesture handler.
+        if (phaseRef.current === "visible") arm();
+        return;
+      }
       consumeSurfaceClick.current = isDesktop && phase === "hidden" && surface;
       arm();
     },

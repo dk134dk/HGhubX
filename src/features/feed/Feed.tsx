@@ -280,8 +280,9 @@ export default function Feed({
     holdEnabled: !isDesktop && allowed && !panel && !tagMenu && !searching && orientTransition === "idle",
   });
   const landscapeGestures = useLandscapeGestures({
-    enabled: active && ((!isDesktop && fs && (rotated || vpLandscape)) || fullscreen) && !controlsLocked && !panel && !quickMenu && !tagMenu && !searching && !shortcutsOpen && !showHoldGuide && holdSpeed === 0 && orientTransition === "idle",
-    brightnessOverrideActive: active && !isDesktop && fs && (rotated || vpLandscape),
+    enabled: active && ((!isDesktop && fs) || fullscreen) && !controlsLocked && !panel && !quickMenu && !tagMenu && !searching && !shortcutsOpen && !showHoldGuide && holdSpeed === 0 && orientTransition === "idle",
+    brightnessOverrideActive: active && !isDesktop && fs,
+    narrowZones: !rotated && !vpLandscape,
     rotated, isDesktop, volume, muted, setVolume, setMuted, onWake: poke, touchHandlers: { onDown, onMove, onUp },
   });
   const pauseEpisodeHintVisible = !isDesktop && fs && active && kind === "video" && paused && !err && !scrubbing && !controlsLocked && episodes.length > 1;

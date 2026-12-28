@@ -183,6 +183,8 @@ export type UseLandscapeGesturesOptions = {
    * 开面板/锁屏/长按调速时手势禁用，但亮度覆盖不能闪回系统值。
    */
   brightnessOverrideActive?: boolean;
+  /** Portrait fullscreen: narrower side zones so center vertical pan still switches episodes. */
+  narrowZones?: boolean;
   rotated: boolean;
   isDesktop: boolean;
   volume: number;
@@ -216,6 +218,7 @@ type GestureSession = {
 export function useLandscapeGestures({
   enabled,
   brightnessOverrideActive = false,
+  narrowZones = false,
   rotated,
   isDesktop,
   volume,
@@ -256,6 +259,7 @@ export function useLandscapeGestures({
   const latestRef = useRef({
     enabled,
     brightnessOverrideActive,
+    narrowZones,
     rotated,
     effectiveVolume,
     muted,
@@ -268,6 +272,7 @@ export function useLandscapeGestures({
   latestRef.current = {
     enabled,
     brightnessOverrideActive,
+    narrowZones,
     rotated,
     effectiveVolume,
     muted,
@@ -419,9 +424,11 @@ export function useLandscapeGestures({
 
     if (inVerticalSafeBand) {
       const fracX = pt.vx / pt.vw;
-      const side: LandscapeGestureKind | null = fracX < LEFT_ZONE_MAX
+      const leftMax = cur.narrowZones ? 0.25 : LEFT_ZONE_MAX;
+      const rightMin = cur.narrowZones ? 0.75 : RIGHT_ZONE_MIN;
+      const side: LandscapeGestureKind | null = fracX < leftMax
         ? "brightness"
-        : fracX > RIGHT_ZONE_MIN
+        : fracX > rightMin
           ? "volume"
           : null;
       if (side) {
