@@ -54,7 +54,7 @@ fn basic_auth(username: &str, password: &str) -> String {
     )
 }
 
-async fn client_for(url: &Url) -> Result<reqwest::Client, String> {
+async fn client_for(url: &Url) -> Result<std::sync::Arc<reqwest::Client>, String> {
     let strict = crate::network_policy::strict_security();
     let host = url.host_str().unwrap_or("").to_string();
     let proxy_cfg = crate::proxy::snapshot();
