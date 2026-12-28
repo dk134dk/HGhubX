@@ -325,7 +325,8 @@ mod tests {
         assert!(validate_webdav_url("ftp://dav.example.com/").is_err());
         assert!(validate_webdav_url("https://user:pass@dav.example.com/").is_err());
         assert!(validate_webdav_url("not a url").is_err());
-        assert!(validate_webdav_url("https:///path").is_err());
+        assert!(validate_webdav_url("https://:443/path").is_err());
+        assert!(validate_webdav_url("https://exa mple.com/").is_err());
     }
 
     #[test]

@@ -109,12 +109,12 @@ run("mergeSettingsSection keeps other platform profile", () => {
 run("backupFileUrl joins under HghubX and encodes", () => {
   assert.equal(backupDirUrl("https://dav.example.com/dav/"),
     "https://dav.example.com/dav/HghubX/");
-  assert.equal(backupFileUrl("https://dav.example.com/dav/", "/hghubx-backup.json"),
-    "https://dav.example.com/dav/HghubX/hghubx-backup.json");
+  assert.equal(backupFileUrl("https://dav.example.com/dav/", "/hghubx-backup.json.gz"),
+    "https://dav.example.com/dav/HghubX/hghubx-backup.json.gz");
   assert.equal(backupFileUrl("https://dav.example.com/dav", "sub dir/b.json"),
     "https://dav.example.com/dav/HghubX/sub%20dir/b.json");
   assert.equal(backupFileUrl("https://dav.example.com/dav", ""),
-    "https://dav.example.com/dav/HghubX/hghubx-backup.json");
+    "https://dav.example.com/dav/HghubX/hghubx-backup.json.gz");
 });
 
 run("synced setting keys exclude caches and credentials", () => {

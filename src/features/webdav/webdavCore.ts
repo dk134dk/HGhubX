@@ -251,6 +251,6 @@ export function backupDirUrl(baseUrl: string): string {
 
 /** Join WebDAV base URL + HghubX collection + remote path into the file URL. */
 export function backupFileUrl(baseUrl: string, remotePath: string): string {
-  const path = remotePath.trim().replace(/^\/+/, "") || "hghubx-backup.json";
+  const path = remotePath.trim().replace(/^\/+/, "") || "hghubx-backup.json.gz";
   return `${backupDirUrl(baseUrl)}${path.split("/").map(encodeURIComponent).join("/")}`;
 }

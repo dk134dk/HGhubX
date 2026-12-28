@@ -57,8 +57,7 @@ export default function Feed({
   const { push } = useNavigationActions();
   const prefs = usePreferences();
   const { swipeEp, setSwipeEp, preferHevc, setPreferHevc, ambientGlow, playbackRate: rate, setPlaybackRate: setRate } = prefs;
-  const toast = useToast();
-  const isDesktop = !isMobile;
+  const toast = useToast(); const isDesktop = !isMobile;
   const holdGuide = useMobileHoldGuide();
   const contentPreferences = useContentPreferences();
   const { preferences, revision, blockReason } = contentPreferences;

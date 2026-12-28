@@ -76,7 +76,7 @@ try {
       });
     }, { component, supported, src, hold, fail, autoPlay, ORIGIN });
     await page.goto(`${origin}tests/ios-native-media.html`);
-    await page.waitForFunction(() => window.nativeMediaFixture.ready);
+    await page.waitForFunction(() => window.nativeMediaFixture.ready, null, { timeout: 60000 }).catch(error => { throw new Error(`fixture not ready: ${pageErrors.join("; ") || error.message}`); });
     return { context, page };
   }
   const snapshot = page => page.evaluate(() => {

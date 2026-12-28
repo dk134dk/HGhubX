@@ -17,7 +17,7 @@ const state = {
   muteOnStartup: false, swipeEp: false, preferHevc: true,
 };
 // Migration fills the fields omitted by the old seed.
-const migrated = { ...state, playbackRate: 1, balanceVolume: false, fsIdleSecs: 3, idleControlsTransparency: 60, startupTab: "home", ambientGlow: false, enhanceMode: "off", enhanceStrength: "standard", skipIntroSecs: 0, skipOutroSecs: 0, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [], oledGuard: false };
+const migrated = { ...state, playbackRate: 1, balanceVolume: false, fsIdleSecs: 3, idleControlsTransparency: 60, startupTab: "home", ambientGlow: false, enhanceMode: "off", enhanceStrength: "standard", skipIntroSecs: 0, skipOutroSecs: 0, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: ["danmaku", "shortcuts", "sleepTimer", "lockControls", "theater", "pip"], oledGuard: false };
 const oldData = {
   hghub_app_v1: JSON.stringify(state), hghub_swipe_ep_v2: "1", hghub_theme: "light",
 };
@@ -79,7 +79,7 @@ try {
     assert.equal(await page.evaluate(() => window.storageMigrationFixture.getThemePreference()), "light");
     assert.equal(await page.evaluate(() => window.initialTheme), true);
     const saved = await storage(page);
-    assert.deepEqual(Object.keys(saved).sort(), ["hghubx_app_v1", "hghubx_swipe_ep_v2", "hghubx_theme"]);
+    assert.deepEqual(Object.keys(saved).sort(), ["hghubx_app_v1", "hghubx_hidden_buttons_default_v1", "hghubx_swipe_ep_v2", "hghubx_theme"]);
     assert.deepEqual(JSON.parse(saved.hghubx_app_v1), migrated);
     await page.evaluate(() => window.storageMigrationFixture.setTheme("system"));
     await page.waitForFunction(() => localStorage.getItem("hghubx_theme") === "system");

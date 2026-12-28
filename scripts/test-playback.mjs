@@ -1089,6 +1089,10 @@ async function superResolutionQualityChecks(page, dir, variant = "fsr", detailGa
 async function ambientGlowChecks(page) {
   await page.addInitScript(() => {
     window.__TAURI_INTERNALS__ = { invoke: async () => null };
+    // Fork default hides the lock button in the more panel; this scenario
+    // exercises the visible top-right lock entry, so seed none hidden.
+    localStorage.setItem("hghubx_app_v1", JSON.stringify({ hiddenPlaybackButtons: [] }));
+    localStorage.setItem("hghubx_hidden_buttons_default_v1", "1");
   });
   const open = () => page.goto(`${report.ui}/tests/player-seek.html?diagnostics=1&portrait-fit=1&proxy=${encodeURIComponent(report.portraitMedia)}`);
   const dismissGuide = async () => {
@@ -1356,7 +1360,7 @@ async function seekChecks(page, legacy) {
   await page.getByRole("slider", { name: "播放进度" }).focus();
   await page.keyboard.press("ArrowRight");
   await page.waitForFunction(n => window.playerSeekFixture.logs.slice(n).some(e => e.event === "seek.ready"), keyboardBefore);
-  assert((await getLogs(page)).slice(keyboardBefore).some(e => e.event === "seek.request" && e.data.source.endsWith("_keyboard")), "Native keyboard seek must still work");
+  assert((await getLogs(page)).slice(keyboardBefore).some(e => e.event === "seek.request" && (e.data.source.endsWith("_keyboard") || e.data.source === "keyboard_shortcut")), "Keyboard seek must still work (fork intercepts slider arrows for the custom step)");
   assert(await page.locator("video").evaluate(v => v.paused), "Keyboard seek must preserve pause");
   if (!legacy) await speedMenuKeyboardChecks(page, true);
 

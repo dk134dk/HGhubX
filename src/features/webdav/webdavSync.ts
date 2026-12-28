@@ -68,7 +68,7 @@ const defaultConfig = (): WebDavConfig => ({
   url: "",
   username: "",
   password: "",
-  remotePath: "hghubx-backup.json",
+  remotePath: "hghubx-backup.json.gz",
   autoSync: true,
   sections: { sources: true, history: true, favorites: true, settings: true },
 });
@@ -92,8 +92,15 @@ export function readWebDavConfig(): WebDavConfig {
 }
 
 export function saveWebDavConfig(config: WebDavConfig): void {
+  const wasEnabled = isAutoSyncEnabled(readWebDavConfig());
   localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+  // Enabling auto sync after startup (first configure / toggle on) must take
+  // effect immediately, not only after an app restart.
+  if (!wasEnabled && isAutoSyncEnabled(config)) scheduleAutoSyncStart();
 }
+
+const isAutoSyncEnabled = (config: WebDavConfig): boolean =>
+  config.url.trim().length > 0 && config.autoSync;
 
 function readMeta(): Meta {
   try {
@@ -359,20 +366,39 @@ function watchedHash(): string {
   return `${value.length}:${hash}`;
 }
 
-let autoStarted = false;
+let watcherStarted = false;
+let autoStartTimer: number | undefined;
+
+/** Debounced start so typing the URL in settings does not fire a sync per keystroke. */
+function scheduleAutoSyncStart(): void {
+  if (typeof window === "undefined") return;
+  window.clearTimeout(autoStartTimer);
+  autoStartTimer = window.setTimeout(() => {
+    autoStartTimer = undefined;
+    if (!isAutoSyncEnabled(readWebDavConfig())) return;
+    startAutoSyncWatcher();
+    void syncWebDavNow().catch(() => undefined);
+  }, 1_500);
+}
+
 /** Startup pull + change watcher. Safe to call once from app assembly. */
 export function initWebDavAutoSync(): void {
-  if (autoStarted || typeof window === "undefined") return;
-  autoStarted = true;
+  if (typeof window === "undefined") return;
   const config = readWebDavConfig();
   if (!isConfigured(config) || !config.autoSync) return;
-  lastSeenHash = watchedHash();
-  lastSettingsHash = SYNCED_SETTING_KEYS.map((key) => localStorage.getItem(key) ?? "").join("\u0001");
+  startAutoSyncWatcher();
   // Pull+merge shortly after startup without blocking it; failures are
   // recorded in state, not surfaced as errors.
   window.setTimeout(() => {
     void syncWebDavNow().catch(() => undefined);
   }, 3_000);
+}
+
+function startAutoSyncWatcher(): void {
+  if (watcherStarted) return;
+  watcherStarted = true;
+  lastSeenHash = watchedHash();
+  lastSettingsHash = SYNCED_SETTING_KEYS.map((key) => localStorage.getItem(key) ?? "").join("\u0001");
   let debounce: number | undefined;
   window.setInterval(() => {
     const current = readWebDavConfig();
