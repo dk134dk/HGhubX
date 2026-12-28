@@ -720,12 +720,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
         eagerMount={!isMobile && group === "storage"}
         onToggle={() => {
           if (directAction) {
-            if (group === "lan") {
-              readGroup(group);
-              setLanOpen(true);
-            } else if (group === "sources") {
-              setSourceOpen(true);
-            }
+            setSourceOpen(true);
             return;
           }
           const opening = !isOpen;
