@@ -16,6 +16,10 @@ use url::Url;
 
 const MAX_WEBDAV_BYTES: usize = 32 * 1024 * 1024;
 const WEBDAV_TIMEOUT_SECS: u64 = 60;
+/// Uploads carry the whole bundle (source packages included) and can be
+/// slow on weak links; a timed-out PUT leaves a 0-byte locked file on
+/// some servers (Caddy v1 webdav), so give PUT much more room.
+const WEBDAV_PUT_TIMEOUT_SECS: u64 = 300;
 const MAX_REDIRECTS: usize = 5;
 
 #[derive(Serialize)]
@@ -99,7 +103,11 @@ async fn send(
     body: Option<String>,
     if_match: Option<&str>,
 ) -> Result<reqwest::Response, String> {
-    let timeout = Duration::from_secs(WEBDAV_TIMEOUT_SECS);
+    let timeout = Duration::from_secs(if method == reqwest::Method::PUT {
+        WEBDAV_PUT_TIMEOUT_SECS
+    } else {
+        WEBDAV_TIMEOUT_SECS
+    });
     let origin_host = url.host_str().unwrap_or("").to_ascii_lowercase();
     let mut current = url;
     for hop in 0..=MAX_REDIRECTS {
@@ -119,9 +127,9 @@ async fn send(
         if let Some(payload) = &body {
             req = req
                 .header(reqwest::header::CONTENT_TYPE, "application/json; charset=utf-8")
-                // Explicit length: some WebDAV servers (Caddy v1 plugin)
-                // create an empty file when it is not sent up front.
-                .header(reqwest::header::CONTENT_LENGTH, payload.len())
+                // No manual Content-Length: reqwest sets it from the
+                // body, and a duplicate header makes some servers
+                // (Caddy v1 webdav) store an empty file.
                 .body(payload.clone());
         }
         let resp = req.send().await.map_err(|e| net_error(&e, &host))?;

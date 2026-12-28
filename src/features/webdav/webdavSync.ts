@@ -166,7 +166,7 @@ async function collectSourcesSection(): Promise<string | undefined> {
   const installedIds = state.sources.map((s) => s.id);
   if (!installedIds.length) return undefined;
   const meta = buildSourceBackupMeta(readSourceOrganization(), installedIds, state.activeSourceId ?? null);
-  const res = await api.sourceExportBackup(meta, false, "HGhubX WebDAV");
+  const res = await api.sourceExportBackup(meta, false, "HGhubX WebDAV", false);
   return res.content || undefined;
 }
 
@@ -275,7 +275,19 @@ export async function syncWebDavNow(): Promise<void> {
       }
       const bundle = await buildBundle(config);
       try {
-        await api.webdavPut(fileUrl, config.username, config.password, JSON.stringify(bundle), got.etag);
+        // 423 Locked: a previous interrupted upload can leave the file
+        // locked briefly (Caddy v1 webdav); wait and retry the PUT once.
+        // Retrying only the PUT avoids re-applying the remote merge.
+        for (let putAttempt = 0; ; putAttempt += 1) {
+          try {
+            await api.webdavPut(fileUrl, config.username, config.password, JSON.stringify(bundle), got.etag);
+            break;
+          } catch (error) {
+            const code = error instanceof Error ? error.message : String(error);
+            if (!code.includes("WEBDAV_HTTP_423") || putAttempt > 0) throw error;
+            await new Promise((resolve) => window.setTimeout(resolve, 5_000));
+          }
+        }
         // Some servers (Caddy v1 webdav) accept the PUT but store an
         // empty file; read back so that fails loudly instead of
         // silently losing the backup.

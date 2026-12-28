@@ -2710,6 +2710,7 @@
     "webdav.errorConflict": "同步衝突，請重試",
     "webdav.errorTooLarge": "備份檔案過大",
     "webdav.errorWriteEmpty": "上傳後回讀為空，伺服器未保存備份內容",
+    "webdav.errorLocked": "伺服器上的備份檔案被鎖定，請幾分鐘後再試",
     "webdav.errorAuth": "認證失敗，請檢查使用者名稱和密碼",
     "webdav.errorTimeout": "連線逾時",
     "webdav.errorFailed": "同步失敗：{0}"

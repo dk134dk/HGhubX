@@ -2710,6 +2710,7 @@
     "webdav.errorConflict": "Sync conflict, please retry",
     "webdav.errorTooLarge": "Backup file too large",
     "webdav.errorWriteEmpty": "Upload read back empty; the server did not store the backup",
+    "webdav.errorLocked": "The backup file is locked on the server; try again in a few minutes",
     "webdav.errorAuth": "Authentication failed, check username and password",
     "webdav.errorTimeout": "Connection timed out",
     "webdav.errorFailed": "Sync failed: {0}"

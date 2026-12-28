@@ -1334,6 +1334,7 @@ pub async fn source_export_backup(
     backup: Value,
     reveal: Option<bool>,
     title: Option<String>,
+    write_file: Option<bool>,
 ) -> Result<SourceBackupExport, String> {
     use tauri::Manager;
     let store = store_arc();
@@ -1369,16 +1370,22 @@ pub async fn source_export_backup(
         if content.len() > MAX_SHARE_BUNDLE_JSON_BYTES {
             return Err(crate::i18n_err::key("error.sourceBackupTooLarge"));
         }
-        let fallback_dir = app_io
-            .path()
-            .app_cache_dir()
-            .unwrap_or_else(|_| std::env::temp_dir());
-        let saved = crate::playback_log::write_export_file(
-            &app_io,
-            &fallback_dir,
-            &filename_io,
-            &content,
-        );
+        // WebDAV sync only needs the content; writing an export file on
+        // every sync would litter the downloads folder.
+        let saved = if write_file.unwrap_or(true) {
+            let fallback_dir = app_io
+                .path()
+                .app_cache_dir()
+                .unwrap_or_else(|_| std::env::temp_dir());
+            crate::playback_log::write_export_file(
+                &app_io,
+                &fallback_dir,
+                &filename_io,
+                &content,
+            )
+        } else {
+            None
+        };
         // 移动端导出落在应用缓存 exports 目录，只保留最新一份备份文件。
         if let Some(path) = &saved {
             if let Some(dir) = path.parent() {
