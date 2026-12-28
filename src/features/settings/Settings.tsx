@@ -703,7 +703,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
 
   const section = (group: SettingGroup, summary: ReactNode, renderBody: () => ReactNode, clustered = false) => {
     if (searchActive && !visibleGroupSet.has(group)) return null;
-    const directAction = !wideDesktop && !searchActive && (group === "lan" || (group === "sources" && !capabilities.lines));
+    const directAction = !wideDesktop && !searchActive && group === "sources" && !capabilities.lines;
     const isOpen = directAction ? false : isGroupVisible(group);
     return (
       <SettingsSection
