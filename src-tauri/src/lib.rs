@@ -56,6 +56,7 @@ mod proxy;
 mod session;
 mod source;
 mod subtitle;
+mod webdav;
 mod updater;
 #[cfg(target_os = "windows")]
 mod windows_window;
@@ -1124,6 +1125,9 @@ pub fn run() {
             danmaku::danmaku_fetch_url,
             danmaku::danmaku_source_fetch,
             subtitle::subtitle_fetch,
+            webdav::webdav_test,
+            webdav::webdav_get,
+            webdav::webdav_put,
             api::interact::api_like,
             api::interact::api_collect,
             api::interact::api_follow,

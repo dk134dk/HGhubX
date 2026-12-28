@@ -766,7 +766,16 @@ export const api = {
     invoke<DanmakuFetchResult | null>("danmaku_source_fetch", { id, ep }),
   /** Fetch a SubtitleCat page/file via backend; returns base64 bytes. */
   subtitleFetch: (url: string) => invoke<string>("subtitle_fetch", { url }),
+  webdavTest: (url: string, username: string, password: string) =>
+    invoke<void>("webdav_test", { url, username, password }),
+  webdavGet: (url: string, username: string, password: string) =>
+    invoke<WebDavGetResult>("webdav_get", { url, username, password }),
+  webdavPut: (url: string, username: string, password: string, body: string, ifMatch: string | null) =>
+    invoke<WebDavPutResult>("webdav_put", { url, username, password, body, ifMatch }),
 };
+
+export type WebDavGetResult = { found: boolean; etag: string | null; body: string };
+export type WebDavPutResult = { etag: string | null };
 
 export type NativeQrScanResult = {
   outcome: "ok" | "cancelled" | "unavailable" | "busy" | "error";

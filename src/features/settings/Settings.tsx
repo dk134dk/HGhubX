@@ -57,6 +57,7 @@ const ProxySettings = lazy(() => import("./ProxySettings"));
 const SourceManager = lazy(() => import("./SourceManager"));
 const SiteCookieManagerModal = lazy(() => import("./SiteCookieManagerModal"));
 const LanInterconnect = lazy(() => import("./LanInterconnect"));
+const WebDavSettings = lazy(() => import("../webdav/WebDavSettings"));
 const UsageAgreementText = lazy(() => import("../../shared/ui/UsageAgreement").then((m) => ({ default: m.UsageAgreementText })));
 
 function IShield({ size = 16 }: { size?: number }) {
@@ -1077,7 +1078,8 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             )}
           </>), clustered);
       case "lan":
-        return section("lan", lanSummary, () => (wideDesktop ? (
+        return section("lan", lanSummary, () => (<>
+          {wideDesktop ? (
             (lanGroupVisited || lanVisible) ? (
               <Suspense fallback={<div className="flex justify-center py-8"><Loader className="w-6 h-6" /></div>}>
                 <LanInterconnect
@@ -1097,7 +1099,9 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </div>
               <IChevR size={15} className="text-mut" />
             </Button>
-          )), clustered);
+          )}
+          <Suspense fallback={null}><WebDavSettings /></Suspense>
+        </>), clustered);
       case "network":
         return section("network", networkSummary, () => <>
             {(networkGroupVisited || networkVisible) && (

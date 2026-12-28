@@ -1,0 +1,84 @@
+// WebDAV sync core unit tests (fork feature). Run: node tests/webdav-core.test.mjs
+import assert from "node:assert/strict";
+import {
+  backupFileUrl,
+  mergeBuckets,
+  mergeFavoriteIds,
+  mergeHistory,
+  parseBundle,
+  shouldApplySettings,
+  SYNCED_SETTING_KEYS,
+} from "../src/features/webdav/webdavCore.ts";
+
+let passed = 0;
+const run = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
+
+run("mergeHistory keeps newer row per id", () => {
+  const local = [{ id: 1, ep: 2, t: 100, dur: 1000, at: 200 }, { id: 2, ep: 1, t: 5, dur: 900, at: 300 }];
+  const remote = [{ id: 1, ep: 3, t: 10, dur: 1000, at: 150 }, { id: 3, ep: 1, t: 0, dur: 800, at: 400 }];
+  const merged = mergeHistory(local, remote);
+  assert.equal(merged.length, 3);
+  assert.equal(merged.find((r) => r.id === 1).ep, 2);
+  assert.equal(merged[0].id, 3);
+});
+
+run("mergeHistory drops invalid rows", () => {
+  assert.deepEqual(mergeHistory([{ id: -1, ep: 1, t: 0, dur: 0, at: 1 }], [{ id: 5, ep: 0, t: 0, dur: 0, at: 1 }]), []);
+});
+
+run("mergeFavoriteIds unions without duplicates", () => {
+  assert.deepEqual(mergeFavoriteIds([3, 1], [1, 2]), [3, 1, 2]);
+  assert.deepEqual(mergeFavoriteIds(undefined, [7]), [7]);
+});
+
+run("mergeBuckets merges per source and kind", () => {
+  const local = { a: { favs: [1], history: [{ id: 9, ep: 1, t: 1, dur: 10, at: 100 }] } };
+  const remote = {
+    a: { favs: [2], history: [{ id: 9, ep: 2, t: 2, dur: 10, at: 200 }] },
+    b: { favs: [5], history: [] },
+  };
+  const fav = mergeBuckets(local, remote, "favorites");
+  assert.deepEqual(fav.a.favs, [1, 2]);
+  assert.deepEqual(fav.b.favs, [5]);
+  assert.equal(fav.a.history[0].ep, 1); // history untouched by favorites merge
+  const hist = mergeBuckets(local, remote, "history");
+  assert.equal(hist.a.history[0].ep, 2);
+});
+
+run("settings last-write-wins", () => {
+  assert.equal(shouldApplySettings(100, 200), true);
+  assert.equal(shouldApplySettings(200, 200), false);
+  assert.equal(shouldApplySettings(300, 200), false);
+});
+
+run("parseBundle validates and filters setting keys", () => {
+  const raw = JSON.stringify({
+    version: 1, updatedAt: 123, deviceId: "dev-x",
+    sections: {
+      sources: "{\"bundleVersion\":1}",
+      settings: { values: { hghubx_theme: "dark", hghubx_tags_cache_v1: "nope", evil: "x" }, settingsUpdatedAt: 99 },
+    },
+  });
+  const bundle = parseBundle(raw);
+  assert.equal(bundle.sections.sources, "{\"bundleVersion\":1}");
+  assert.deepEqual(bundle.sections.settings.values, { hghubx_theme: "dark" });
+  assert.equal(parseBundle("not json"), null);
+  assert.equal(parseBundle(JSON.stringify({ version: 2, updatedAt: 1, sections: {} })), null);
+});
+
+run("backupFileUrl joins and encodes", () => {
+  assert.equal(backupFileUrl("https://dav.example.com/dav/", "/hghubx-backup.json"),
+    "https://dav.example.com/dav/hghubx-backup.json");
+  assert.equal(backupFileUrl("https://dav.example.com/dav", "sub dir/b.json"),
+    "https://dav.example.com/dav/sub%20dir/b.json");
+  assert.equal(backupFileUrl("https://dav.example.com/dav", ""),
+    "https://dav.example.com/dav/hghubx-backup.json");
+});
+
+run("synced setting keys exclude caches and credentials", () => {
+  for (const banned of ["hghubx_tags_cache_v1", "hghubx_source_checks_v1", "hghubx_dynamic_color_cache_v1", "hghubx_credential_v1"]) {
+    assert.equal(SYNCED_SETTING_KEYS.includes(banned), false, banned);
+  }
+});
+
+console.log(`${passed} groups passed`);

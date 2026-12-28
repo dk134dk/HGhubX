@@ -15,6 +15,7 @@ import SleepTimerHost from "../shared/ui/SleepTimerHost";
 import { ToastHost } from "../shared/ui/ui";
 import ErrorBoundary from "../shared/ui/ErrorBoundary";
 import { initAutoLine, setAutoLineSupported } from "../shared/network/autoLine";
+import { initWebDavAutoSync } from "../features/webdav/webdavSync";
 
 const DesktopWindowBar = lazy(() => import("./shell/DesktopWindowBar").then((module) => ({ default: module.DesktopWindowBar })));
 const ResizeHandles = lazy(() => import("./shell/ResizeHandles"));
@@ -238,6 +239,7 @@ function SourceGate() {
 
 
   useEffect(() => installAndroidBrowserFetchBridge(), []);
+  useEffect(() => { initWebDavAutoSync(); }, []);
 
   const readyForApp =
     sourceState === "unsupported" ||
