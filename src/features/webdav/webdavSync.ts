@@ -119,12 +119,18 @@ export function subscribeWebDavState(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+let cachedState: WebDavState | null = null;
 function emitState(): void {
+  cachedState = null;
   listeners.forEach((listener) => listener());
 }
 export function webDavState(): WebDavState {
-  const meta = readMeta();
-  return { lastSyncAt: meta.lastSyncAt, lastError: meta.lastError, syncing };
+  // useSyncExternalStore requires a referentially stable snapshot.
+  if (!cachedState) {
+    const meta = readMeta();
+    cachedState = { lastSyncAt: meta.lastSyncAt, lastError: meta.lastError, syncing };
+  }
+  return cachedState;
 }
 
 const isConfigured = (config: WebDavConfig): boolean => config.url.trim().length > 0;
