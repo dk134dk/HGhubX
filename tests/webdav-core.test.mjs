@@ -1,6 +1,7 @@
 // WebDAV sync core unit tests (fork feature). Run: node tests/webdav-core.test.mjs
 import assert from "node:assert/strict";
 import {
+  backupDirUrl,
   backupFileUrl,
   mergeBuckets,
   mergeFavoriteIds,
@@ -66,13 +67,15 @@ run("parseBundle validates and filters setting keys", () => {
   assert.equal(parseBundle(JSON.stringify({ version: 2, updatedAt: 1, sections: {} })), null);
 });
 
-run("backupFileUrl joins and encodes", () => {
+run("backupFileUrl joins under HghubX and encodes", () => {
+  assert.equal(backupDirUrl("https://dav.example.com/dav/"),
+    "https://dav.example.com/dav/HghubX/");
   assert.equal(backupFileUrl("https://dav.example.com/dav/", "/hghubx-backup.json"),
-    "https://dav.example.com/dav/hghubx-backup.json");
+    "https://dav.example.com/dav/HghubX/hghubx-backup.json");
   assert.equal(backupFileUrl("https://dav.example.com/dav", "sub dir/b.json"),
-    "https://dav.example.com/dav/sub%20dir/b.json");
+    "https://dav.example.com/dav/HghubX/sub%20dir/b.json");
   assert.equal(backupFileUrl("https://dav.example.com/dav", ""),
-    "https://dav.example.com/dav/hghubx-backup.json");
+    "https://dav.example.com/dav/HghubX/hghubx-backup.json");
 });
 
 run("synced setting keys exclude caches and credentials", () => {

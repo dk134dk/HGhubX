@@ -27,6 +27,7 @@ function errorText(error: unknown): string {
   if (code.includes("WEBDAV_NOT_FOUND")) return tr("webdav.errorNotFound");
   if (code.includes("WEBDAV_CONFLICT")) return tr("webdav.errorConflict");
   if (code.includes("WEBDAV_TOO_LARGE")) return tr("webdav.errorTooLarge");
+  if (code.includes("WEBDAV_WRITE_EMPTY")) return tr("webdav.errorWriteEmpty");
   if (code.includes("WEBDAV_HTTP_401") || code.includes("WEBDAV_HTTP_403")) return tr("webdav.errorAuth");
   if (code.includes("NET_TIMEOUT")) return tr("webdav.errorTimeout");
   return tr("webdav.errorFailed", code);

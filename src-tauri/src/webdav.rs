@@ -119,6 +119,9 @@ async fn send(
         if let Some(payload) = &body {
             req = req
                 .header(reqwest::header::CONTENT_TYPE, "application/json; charset=utf-8")
+                // Explicit length: some WebDAV servers (Caddy v1 plugin)
+                // create an empty file when it is not sent up front.
+                .header(reqwest::header::CONTENT_LENGTH, payload.len())
                 .body(payload.clone());
         }
         let resp = req.send().await.map_err(|e| net_error(&e, &host))?;
@@ -209,6 +212,24 @@ pub async fn webdav_get(
         etag,
         body,
     })
+}
+
+/// Create the backup collection (MKCOL). Already-existing (405 from most
+/// servers, some return 204/201) counts as success.
+#[tauri::command]
+pub async fn webdav_mkcol(url: String, username: String, password: String) -> Result<(), String> {
+    let url = validate_webdav_url(&url)?;
+    let method = reqwest::Method::from_bytes(b"MKCOL")
+        .map_err(|_| "WEBDAV_INVALID_URL".to_string())?;
+    let resp = send(method, url, &username, &password, None, None).await?;
+    let status = resp.status();
+    if status.is_success() || status.as_u16() == 405 {
+        return Ok(());
+    }
+    if status.as_u16() == 404 {
+        return Err("WEBDAV_NOT_FOUND".into());
+    }
+    Err(format!("WEBDAV_HTTP_{}", status.as_u16()))
 }
 
 /// PUT the backup file. When `if_match` is given the write is conditional;

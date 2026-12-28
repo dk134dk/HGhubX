@@ -772,6 +772,8 @@ export const api = {
     invoke<WebDavGetResult>("webdav_get", { url, username, password }),
   webdavPut: (url: string, username: string, password: string, body: string, ifMatch: string | null) =>
     invoke<WebDavPutResult>("webdav_put", { url, username, password, body, ifMatch }),
+  webdavMkcol: (url: string, username: string, password: string) =>
+    invoke<void>("webdav_mkcol", { url, username, password }),
 };
 
 export type WebDavGetResult = { found: boolean; etag: string | null; body: string };

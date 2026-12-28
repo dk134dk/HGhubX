@@ -1128,6 +1128,7 @@ pub fn run() {
             webdav::webdav_test,
             webdav::webdav_get,
             webdav::webdav_put,
+            webdav::webdav_mkcol,
             api::interact::api_like,
             api::interact::api_collect,
             api::interact::api_follow,

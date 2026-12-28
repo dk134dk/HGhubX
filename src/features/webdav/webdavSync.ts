@@ -19,6 +19,7 @@ import { notifySourceChanged } from "../../shared/lib/sourceEvents";
 import { buildSourceBackupMeta, mergeSourceBackupOrganization, parseSourceBackup } from "../../shared/model/sourceBackup";
 import { readSourceOrganization, updateSourceOrganization } from "../../shared/model/sourceOrganization";
 import {
+  backupDirUrl,
   backupFileUrl,
   mergeBuckets,
   parseBundle,
@@ -261,10 +262,11 @@ export async function syncWebDavNow(): Promise<void> {
   syncing = true;
   emitState();
   try {
+    await api.webdavMkcol(backupDirUrl(config.url), config.username, config.password);
     const fileUrl = backupFileUrl(config.url, config.remotePath);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const got = await api.webdavGet(fileUrl, config.username, config.password);
-      if (got.found) {
+      if (got.found && got.body.trim()) {
         const remote = parseBundle(got.body);
         if (!remote) throw new Error("WEBDAV_INVALID_BODY");
         // Never merge our own just-uploaded bundle back (harmless, but
@@ -274,6 +276,13 @@ export async function syncWebDavNow(): Promise<void> {
       const bundle = await buildBundle(config);
       try {
         await api.webdavPut(fileUrl, config.username, config.password, JSON.stringify(bundle), got.etag);
+        // Some servers (Caddy v1 webdav) accept the PUT but store an
+        // empty file; read back so that fails loudly instead of
+        // silently losing the backup.
+        const check = await api.webdavGet(fileUrl, config.username, config.password);
+        if (!check.found || !check.body.trim() || !parseBundle(check.body)) {
+          throw new Error("WEBDAV_WRITE_EMPTY");
+        }
         break;
       } catch (error) {
         const code = error instanceof Error ? error.message : String(error);

@@ -2709,6 +2709,7 @@
     "webdav.errorNotFound": "远程路径不存在",
     "webdav.errorConflict": "同步冲突，请重试",
     "webdav.errorTooLarge": "备份文件过大",
+    "webdav.errorWriteEmpty": "上传后回读为空，服务器未保存备份内容",
     "webdav.errorAuth": "认证失败，请检查用户名和密码",
     "webdav.errorTimeout": "连接超时",
     "webdav.errorFailed": "同步失败：{0}"

@@ -191,9 +191,14 @@ export function shouldApplySettings(
   return remoteSettingsUpdatedAt > localSettingsUpdatedAt;
 }
 
-/** Join WebDAV base URL + remote path into the backup file URL. */
-export function backupFileUrl(baseUrl: string, remotePath: string): string {
+/** Backup collection under the user-configured WebDAV directory. */
+export function backupDirUrl(baseUrl: string): string {
   const base = baseUrl.trim().replace(/\/+$/, "");
+  return `${base}/HghubX/`;
+}
+
+/** Join WebDAV base URL + HghubX collection + remote path into the file URL. */
+export function backupFileUrl(baseUrl: string, remotePath: string): string {
   const path = remotePath.trim().replace(/^\/+/, "") || "hghubx-backup.json";
-  return `${base}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  return `${backupDirUrl(baseUrl)}${path.split("/").map(encodeURIComponent).join("/")}`;
 }
