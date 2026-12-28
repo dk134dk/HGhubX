@@ -11,6 +11,7 @@
 
 use base64::Engine;
 use serde::Serialize;
+use std::io::{Read, Write};
 use std::time::Duration;
 use url::Url;
 
@@ -48,6 +49,35 @@ fn validate_webdav_url(raw: &str) -> Result<Url, String> {
         return Err("WEBDAV_INVALID_URL".into());
     }
     Ok(url)
+}
+
+/// The bundle (source packages included) is ~MBs of JSON; uploading it
+/// raw got truncated mid-PUT on weak links / Caddy v1 webdav (0B/32KB/
+/// 96KB partial files), so the stored file is gzip-compressed. The
+/// frontend still sends/receives the plain JSON string.
+fn gzip_compress(text: &str) -> Result<Vec<u8>, String> {
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    enc.write_all(text.as_bytes())
+        .map_err(|_| "WEBDAV_INVALID_BODY".to_string())?;
+    enc.finish().map_err(|_| "WEBDAV_INVALID_BODY".to_string())
+}
+
+/// Decode a downloaded backup file: gzip (magic 1f 8b, current format)
+/// or plain UTF-8 JSON (files written before compression existed).
+fn decode_body(bytes: &[u8]) -> Result<String, String> {
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        let mut out = Vec::new();
+        flate2::read::GzDecoder::new(bytes)
+            .take((MAX_WEBDAV_BYTES + 1) as u64)
+            .read_to_end(&mut out)
+            .map_err(|_| "WEBDAV_INVALID_BODY".to_string())?;
+        if out.len() > MAX_WEBDAV_BYTES {
+            return Err("WEBDAV_TOO_LARGE".into());
+        }
+        String::from_utf8(out).map_err(|_| "WEBDAV_INVALID_BODY".to_string())
+    } else {
+        String::from_utf8(bytes.to_vec()).map_err(|_| "WEBDAV_INVALID_BODY".to_string())
+    }
 }
 
 fn basic_auth(username: &str, password: &str) -> String {
@@ -100,7 +130,7 @@ async fn send(
     url: Url,
     username: &str,
     password: &str,
-    body: Option<String>,
+    body: Option<Vec<u8>>,
     if_match: Option<&str>,
 ) -> Result<reqwest::Response, String> {
     let timeout = Duration::from_secs(if method == reqwest::Method::PUT {
@@ -126,7 +156,7 @@ async fn send(
         }
         if let Some(payload) = &body {
             req = req
-                .header(reqwest::header::CONTENT_TYPE, "application/json; charset=utf-8")
+                .header(reqwest::header::CONTENT_TYPE, "application/gzip")
                 // No manual Content-Length: reqwest sets it from the
                 // body, and a duplicate header makes some servers
                 // (Caddy v1 webdav) store an empty file.
@@ -214,7 +244,7 @@ pub async fn webdav_get(
         }
         buf.extend_from_slice(&chunk);
     }
-    let body = String::from_utf8(buf).map_err(|_| "WEBDAV_INVALID_BODY".to_string())?;
+    let body = decode_body(&buf)?;
     Ok(WebDavGetResult {
         found: true,
         etag,
@@ -255,12 +285,13 @@ pub async fn webdav_put(
         return Err("WEBDAV_TOO_LARGE".into());
     }
     let url = validate_webdav_url(&url)?;
+    let payload = gzip_compress(&body)?;
     let resp = send(
         reqwest::Method::PUT,
         url,
         &username,
         &password,
-        Some(body),
+        Some(payload),
         if_match.as_deref(),
     )
     .await?;
@@ -281,7 +312,7 @@ pub async fn webdav_put(
 
 #[cfg(test)]
 mod tests {
-    use super::{basic_auth, validate_webdav_url};
+    use super::{basic_auth, decode_body, gzip_compress, validate_webdav_url};
 
     #[test]
     fn accepts_http_and_https() {
@@ -295,6 +326,29 @@ mod tests {
         assert!(validate_webdav_url("https://user:pass@dav.example.com/").is_err());
         assert!(validate_webdav_url("not a url").is_err());
         assert!(validate_webdav_url("https:///path").is_err());
+    }
+
+    #[test]
+    fn gzip_roundtrip() {
+        let text = "{\"version\":1,\"sections\":{}}".repeat(1000);
+        let packed = gzip_compress(&text).unwrap();
+        assert!(packed.starts_with(&[0x1f, 0x8b]));
+        assert!(packed.len() < text.len());
+        assert_eq!(decode_body(&packed).unwrap(), text);
+    }
+
+    #[test]
+    fn plain_body_still_readable() {
+        assert_eq!(decode_body(b"{\"version\":1}").unwrap(), "{\"version\":1}");
+        assert_eq!(decode_body(b"").unwrap(), "");
+    }
+
+    #[test]
+    fn bad_gzip_rejected() {
+        assert_eq!(
+            decode_body(&[0x1f, 0x8b, 0x08, 0x00, 0xff, 0xff]).unwrap_err(),
+            "WEBDAV_INVALID_BODY"
+        );
     }
 
     #[test]
