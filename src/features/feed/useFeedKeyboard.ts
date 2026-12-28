@@ -186,6 +186,16 @@ export function useFeedKeyboard(args: FeedKeyboardArgs) {
 
       if (e.repeat) return;
 
+      if (key === "Enter") {
+        if (target?.closest?.('button, summary, [role="button"], a[href], select, [role="switch"], [role="menuitemradio"]')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (s.isDesktop) s.toggleFull();
+        else if (s.fs) s.exitFs();
+        else s.enterFs(s.landscapeVideo);
+        return;
+      }
+
       if (key === " ") {
         if (!s.canPlay || target?.closest?.('button, summary, [role="button"], a[href], select, [role="switch"], [role="menuitemradio"]')) {
           return;

@@ -298,6 +298,7 @@ useEffect(() => {
           }
           break;
         case "f":
+        case "enter":
           e.preventDefault();
           fullCb();
           break;
