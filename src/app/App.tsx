@@ -31,6 +31,7 @@ import { api, APP_VERSION, isMobile, platform, selfTest, type SourceCookiesUpdat
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { exportSourceOrganizationMap } from "../shared/lan/merge";
+import { registerWebDavHotMerge } from "../features/webdav/webdavSync";
 import {
   LAN_EVENTS,
   type LanHandoffEvent,
@@ -1969,6 +1970,15 @@ const LanBackgroundSyncBridge = memo(function LanBackgroundSyncBridge({
     toast,
     onIncomingHandoff,
   };
+
+  // WebDAV sync hot-merges remote history/favorites through the same
+  // in-memory peer merge LAN sync uses. No installed-source filter:
+  // the bundle may carry buckets for sources imported in the same
+  // sync round, and the localStorage path keeps them too.
+  useEffect(() => registerWebDavHotMerge((buckets) => {
+    const ctx = lanCtxRef.current;
+    ctx.mergePeerLibraries(buckets, undefined, ctx.accountScope);
+  }), []);
 
   const pushGlobalLanSnapshot = useCallback(async () => {
     const ctx = lanCtxRef.current;

@@ -212,6 +212,52 @@ export function mergeBuckets(
   return out;
 }
 
+/**
+ * Per-source bucket shape accepted by the in-memory peer merge
+ * (accountData mergePeerLibraries, also used by LAN sync). Structural
+ * type only, so this module stays free of React/store imports.
+ */
+export type PeerLibraryBucket = {
+  favoritesKnown: boolean;
+  favs?: number[];
+  postFavs?: number[];
+  history?: WatchProgressRow[];
+};
+
+/**
+ * Build hot-merge buckets from a remote bundle, honoring section
+ * switches. History-only buckets carry favoritesKnown=false so the
+ * peer merge never touches favorites; buckets with nothing to merge
+ * are dropped. Malformed remote buckets are skipped (the peer merge
+ * validates rows/ids again on its side).
+ */
+export function peerBucketsFromBundle(
+  bundle: WebDavBundle,
+  sections: Pick<Record<WebDavSectionKey, boolean>, "history" | "favorites">,
+): Record<string, PeerLibraryBucket> {
+  const out: Record<string, PeerLibraryBucket> = {};
+  const ensure = (id: string): PeerLibraryBucket => (out[id] ??= { favoritesKnown: false });
+  if (sections.history && bundle.sections.history) {
+    for (const [id, bucket] of Object.entries(bundle.sections.history)) {
+      if (!id.trim() || !isRecord(bucket) || !Array.isArray(bucket.history)) continue;
+      if (bucket.history.length) ensure(id).history = bucket.history;
+    }
+  }
+  if (sections.favorites && bundle.sections.favorites) {
+    for (const [id, bucket] of Object.entries(bundle.sections.favorites.buckets)) {
+      if (!id.trim() || !isRecord(bucket)) continue;
+      const favs = Array.isArray(bucket.favs) ? bucket.favs : [];
+      const postFavs = Array.isArray(bucket.postFavs) ? bucket.postFavs : [];
+      if (!favs.length && !postFavs.length) continue;
+      const peer = ensure(id);
+      peer.favoritesKnown = true;
+      peer.favs = favs;
+      peer.postFavs = postFavs;
+    }
+  }
+  return out;
+}
+
 /** The profile this device reads/writes; the other is carried untouched. */
 export function settingsProfileFor(
   section: SettingsSection | undefined,

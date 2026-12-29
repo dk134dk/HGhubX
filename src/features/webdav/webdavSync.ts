@@ -10,8 +10,11 @@
  *
  * Applying remote data writes localStorage directly. Sources are
  * imported through the existing source pipeline and announced via
- * notifySourceChanged; history/favorites/settings take effect on next
- * app start or source switch (in-memory stores are not hot-reloaded).
+ * notifySourceChanged. History/favorites additionally hot-merge into
+ * the in-memory account store via a handler the app layer registers
+ * (registerWebDavHotMerge), so they show immediately; without a
+ * handler they take effect on next app start or source switch.
+ * Settings always take effect on next app start.
  */
 
 import { api, isMobile } from "../../shared/api/api";
@@ -24,10 +27,12 @@ import {
   mergeBuckets,
   mergeSettingsSection,
   parseBundle,
+  peerBucketsFromBundle,
   settingsProfileFor,
   shouldApplySettings,
   SYNCED_SETTING_KEYS,
   type LibraryBucket,
+  type PeerLibraryBucket,
   type SettingsPlatform,
   type SettingsProfile,
   type SettingsSection,
@@ -152,6 +157,21 @@ export function webDavState(): WebDavState {
 
 const isConfigured = (config: WebDavConfig): boolean => config.url.trim().length > 0;
 
+/**
+ * In-memory history/favorites merge, registered by the app layer
+ * (which owns the React account store). The sync engine itself has
+ * no context access, so manual and auto sync both reach the store
+ * through this callback. Returns an unregister function.
+ */
+export type WebDavHotMergeHandler = (buckets: Record<string, PeerLibraryBucket>) => void;
+let hotMergeHandler: WebDavHotMergeHandler | null = null;
+export function registerWebDavHotMerge(handler: WebDavHotMergeHandler): () => void {
+  hotMergeHandler = handler;
+  return () => {
+    if (hotMergeHandler === handler) hotMergeHandler = null;
+  };
+}
+
 function readBuckets(): Record<string, LibraryBucket> {
   try {
     const raw = JSON.parse(localStorage.getItem(SOURCE_LIBRARY_KEY) || "null") as
@@ -267,6 +287,32 @@ async function applyBundle(config: WebDavConfig, remote: WebDavBundle): Promise<
     }
   }
   if (bucketsChanged) writeBuckets(buckets);
+  // Hot-merge the same remote history/favorites into the in-memory
+  // account store so they show without a restart. The localStorage
+  // merge above stays: it preserves remote entries in the upload
+  // round-trip (buildBundle collects from localStorage) even for
+  // buckets the memory store persists elsewhere (logged-in active
+  // source). The memory merge persists its own view of the buckets,
+  // which can drop localStorage-only entries, so afterwards re-union
+  // the captured merged buckets back into localStorage. Both merges
+  // are union / newer-at-wins, so running them in sequence is
+  // idempotent and neither can remove the other's additions.
+  const peerBuckets = peerBucketsFromBundle(remote, config.sections);
+  if (hotMergeHandler && Object.keys(peerBuckets).length > 0) {
+    try {
+      hotMergeHandler(peerBuckets);
+    } catch { /* best-effort: localStorage merge already applied */ }
+    if (bucketsChanged) {
+      let restored = readBuckets();
+      if (config.sections.history && remote.sections.history) {
+        restored = mergeBuckets(restored, buckets, "history");
+      }
+      if (config.sections.favorites && remote.sections.favorites) {
+        restored = mergeBuckets(restored, buckets, "favorites");
+      }
+      writeBuckets(restored);
+    }
+  }
   const remoteProfile = settingsProfileFor(remote.sections.settings, SETTINGS_PLATFORM);
   if (config.sections.settings && remoteProfile
     && shouldApplySettings(readMeta().settingsUpdatedAt, remoteProfile.settingsUpdatedAt)) {

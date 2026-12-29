@@ -8,6 +8,7 @@ import {
   mergeHistory,
   mergeSettingsSection,
   parseBundle,
+  peerBucketsFromBundle,
   settingsProfileFor,
   shouldApplySettings,
   SYNCED_SETTING_KEYS,
@@ -121,6 +122,35 @@ run("synced setting keys exclude caches and credentials", () => {
   for (const banned of ["hghubx_tags_cache_v1", "hghubx_source_checks_v1", "hghubx_dynamic_color_cache_v1", "hghubx_credential_v1"]) {
     assert.equal(SYNCED_SETTING_KEYS.includes(banned), false, banned);
   }
+});
+
+run("peerBucketsFromBundle combines history and favorites per source", () => {
+  const bundle = { version: 1, updatedAt: 1, deviceId: "dev-x", sections: {
+    history: { a: { history: [{ id: 1, ep: 2, t: 5, dur: 10, at: 100 }] }, b: { history: [] } },
+    favorites: { buckets: { a: { favs: [3], postFavs: [] }, c: { favs: [], postFavs: [4] } } },
+  } };
+  const peer = peerBucketsFromBundle(bundle, { history: true, favorites: true });
+  assert.deepEqual(Object.keys(peer).sort(), ["a", "c"]); // empty history bucket b dropped
+  assert.equal(peer.a.favoritesKnown, true);
+  assert.deepEqual(peer.a.favs, [3]);
+  assert.equal(peer.a.history.length, 1);
+  assert.deepEqual(peer.c.postFavs, [4]);
+  assert.equal(peer.c.history, undefined);
+});
+
+run("peerBucketsFromBundle honors section switches", () => {
+  const bundle = { version: 1, updatedAt: 1, deviceId: "dev-x", sections: {
+    history: { a: { history: [{ id: 1, ep: 1, t: 0, dur: 10, at: 1 }] } },
+    favorites: { buckets: { a: { favs: [3], postFavs: [] } } },
+  } };
+  const histOnly = peerBucketsFromBundle(bundle, { history: true, favorites: false });
+  assert.equal(histOnly.a.favoritesKnown, false); // peer merge must not touch favorites
+  assert.equal(histOnly.a.favs, undefined);
+  const favOnly = peerBucketsFromBundle(bundle, { history: false, favorites: true });
+  assert.equal(favOnly.a.history, undefined);
+  assert.deepEqual(peerBucketsFromBundle(bundle, { history: false, favorites: false }), {});
+  assert.deepEqual(peerBucketsFromBundle({ version: 1, updatedAt: 1, deviceId: "d", sections: {} },
+    { history: true, favorites: true }), {});
 });
 
 console.log(`${passed} groups passed`);
