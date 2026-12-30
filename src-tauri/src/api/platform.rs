@@ -9,7 +9,7 @@ use tauri::State;
 #[tauri::command]
 pub async fn debug_log(app: tauri::AppHandle, msg: String) -> Result<(), String> {
     use tauri::Manager;
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let dir = crate::portable::app_data_dir(&app).map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || crate::logging::append_debug(&dir, &msg)).await.map_err(|e| e.to_string())?
 }
 

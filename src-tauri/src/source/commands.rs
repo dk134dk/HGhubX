@@ -1358,9 +1358,7 @@ pub async fn source_export_backup(
         // WebDAV sync only needs the content; writing an export file on
         // every sync would litter the downloads folder.
         let saved = if write_file.unwrap_or(true) {
-            let fallback_dir = app_io
-                .path()
-                .app_cache_dir()
+            let fallback_dir = crate::portable::app_cache_dir(&app_io)
                 .unwrap_or_else(|_| std::env::temp_dir());
             crate::playback_log::write_export_file(
                 &app_io,

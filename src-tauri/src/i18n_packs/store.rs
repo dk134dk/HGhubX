@@ -47,9 +47,7 @@ pub(crate) fn resolve_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
             return Ok(dir.clone());
         }
     }
-    let dir = app
-        .path()
-        .app_data_dir()
+    let dir = crate::portable::app_data_dir(app)
         .map_err(|_| crate::i18n_err::key("error.i18nAppDataDirUnavailable"))?
         .join("i18n")
         .join("v2");

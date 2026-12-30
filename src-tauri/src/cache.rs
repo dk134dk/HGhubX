@@ -607,7 +607,7 @@ fn measure_disk_cache_bytes(cache_dir: &Path) -> u64 {
 
 fn disk_cache_bytes(app: &tauri::AppHandle) -> u64 {
     use tauri::Manager;
-    let Ok(cache_dir) = app.path().app_cache_dir() else {
+    let Ok(cache_dir) = crate::portable::app_cache_dir(app) else {
         return 0;
     };
     {
@@ -673,7 +673,7 @@ pub async fn clear_all(webview: &tauri::Webview) -> Result<CacheClearReport, Str
     crate::source::browser_fetch::clear_all(Some(&app));
     crate::source::clearance::clear_transient_routing_all();
     crate::source::icon::clear_all();
-    let cache_dir = app.path().app_cache_dir().ok();
+    let cache_dir = crate::portable::app_cache_dir(&app).ok();
 
     #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
     let web_cache = {

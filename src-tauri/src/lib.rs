@@ -52,6 +52,7 @@ mod ohos_scan;
 #[cfg(target_env = "ohos")]
 mod ohos_window;
 mod playback_log;
+mod portable;
 mod proxy;
 mod session;
 mod source;
@@ -875,7 +876,7 @@ pub fn run() {
                     }
                 });
             }
-            if let Ok(dir) = app.path().app_data_dir() {
+            if let Ok(dir) = portable::app_data_dir(app.handle()) {
                 let _ = std::fs::create_dir_all(&dir);
                 logging::bind(&dir);
                 // 上次选择的线路（设置 → 线路）在启动时恢复
@@ -892,7 +893,7 @@ pub fn run() {
                     )
                 });
             }
-            if let Ok(cache_dir) = app.path().app_cache_dir() {
+            if let Ok(cache_dir) = portable::app_cache_dir(app.handle()) {
                 playback_log::bind_export_dir(&cache_dir.join("exports"));
                 tauri::async_runtime::spawn_blocking(move || {
                     updater::cleanup_tv_updates(&cache_dir);
@@ -912,6 +913,9 @@ pub fn run() {
             // macOS 主窗口在此创建：先按系统红绿灯尺寸算出居中位置（见 macos_titlebar.rs）
             #[cfg(target_os = "macos")]
             macos_titlebar::create_main_window(app)?;
+            // Windows 主窗口在此创建：便携模式注入 data_directory（见 portable.rs）
+            #[cfg(target_os = "windows")]
+            portable::create_main_window(app)?;
             Ok(())
         })
         .plugin(

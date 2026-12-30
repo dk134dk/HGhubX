@@ -557,7 +557,7 @@ fn windows_source_data_dir(
     source_id: &str,
     seq: u64,
 ) -> Option<std::path::PathBuf> {
-    let base = app.path().app_cache_dir().ok()?;
+    let base = crate::portable::app_cache_dir(app).ok()?;
     let digest = ring::digest::digest(&ring::digest::SHA256, source_id.as_bytes());
     let mut prefix = String::with_capacity(16);
     for b in &digest.as_ref()[..8] {
@@ -925,7 +925,7 @@ pub(crate) fn clear_all(app: &tauri::AppHandle) {
         emit_verify_ui_state(app, false, "", false, "", false);
     }
     #[cfg(target_os = "windows")]
-    if let Ok(cache_dir) = app.path().app_cache_dir() {
+    if let Ok(cache_dir) = crate::portable::app_cache_dir(app) {
         let root = cache_dir.join("browser-fetch");
         if root.exists() {
             remove_dir_best_effort(root);

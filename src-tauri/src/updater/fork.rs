@@ -305,9 +305,7 @@ mod android_download {
                 result.map_err(|_| crate::i18n_err::key("error.downloadConnectTimeout"))??
             }
         };
-        let cache = app
-            .path()
-            .app_cache_dir()
+        let cache = crate::portable::app_cache_dir(app)
             .map_err(|_| crate::i18n_err::key("error.updateCacheDirUnavailable"))?;
         let dir = cache.join("updates");
         std::fs::create_dir_all(&dir)

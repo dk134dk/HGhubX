@@ -971,9 +971,7 @@ pub async fn download_tv_update(
 
     let seq = TV_DOWNLOAD.begin();
 
-    let cache_dir = app
-        .path()
-        .app_cache_dir()
+    let cache_dir = crate::portable::app_cache_dir(app)
         .map_err(|_| crate::i18n_err::key("error.updateCacheDirUnavailable"))?;
     let updates_dir = cache_dir.join("updates");
     std::fs::create_dir_all(&updates_dir)
