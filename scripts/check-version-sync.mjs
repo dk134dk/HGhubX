@@ -32,11 +32,11 @@ function expectedVersionCode(version, label) {
   }
   const [, major, minor, patch] = parsed.map(Number);
   const dk = Number(/-dk\.(\d+)(?:[-+].*)?$/.exec(version ?? "")?.[1] ?? 0);
-  if (minor > 999 || patch + dk > 999) {
+  if (minor > 999 || patch > 99 || dk > 999) {
     console.error(`release-check: ${label} minor/patch+dk exceeds 999 ("${version}").`);
     process.exit(1);
   }
-  return major * 1_000_000 + minor * 1_000 + patch + dk;
+  return (major * 100 + minor) * 100_000 + patch * 1_000 + dk;
 }
 
 if (target === "all" || target === "standard") {

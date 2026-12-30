@@ -58,11 +58,11 @@ const [, major, minor, patch] = m.map(Number);
 // 原生安装校验（archiveVersion > installedVersion）会拒绝覆盖安装。
 const dkMatch = /-dk\.(\d+)(?:[-+].*)?$/.exec(raw);
 const dk = dkMatch ? Number(dkMatch[1]) : 0;
-if (minor > 999 || patch + dk > 999) {
+if (minor > 999 || patch > 99 || dk > 999) {
   console.error("minor / patch+dk 超过 999，versionCode 会撞车，换个号");
   process.exit(1);
 }
-const versionCode = major * 1_000_000 + minor * 1_000 + patch + dk;
+const versionCode = (major * 100 + minor) * 100_000 + patch * 1_000 + dk;
 
 const root = path.resolve(process.cwd());
 
