@@ -16,6 +16,7 @@ import { ToastHost } from "../shared/ui/ui";
 import ErrorBoundary from "../shared/ui/ErrorBoundary";
 import { initAutoLine, setAutoLineSupported } from "../shared/network/autoLine";
 import { initWebDavAutoSync } from "../features/webdav/webdavSync";
+import { probeNativeCapabilities } from "../features/playback/native/engine";
 
 const DesktopWindowBar = lazy(() => import("./shell/DesktopWindowBar").then((module) => ({ default: module.DesktopWindowBar })));
 const ResizeHandles = lazy(() => import("./shell/ResizeHandles"));
@@ -240,6 +241,8 @@ function SourceGate() {
 
   useEffect(() => installAndroidBrowserFetchBridge(), []);
   useEffect(() => { initWebDavAutoSync(); }, []);
+
+  useEffect(() => { void probeNativeCapabilities(); }, []);
 
   const readyForApp =
     sourceState === "unsupported" ||

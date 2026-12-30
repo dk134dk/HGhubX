@@ -2,10 +2,7 @@
 
 ## 责任与边界
 
-播放子系统负责把 `api_play`/帖子播放接口返回的媒体地址变成一个可播放的
-`<video>`：选择 hls.js 或原生播放、管理播放/暂停意图、HLS 恢复、seek、播放时钟、
-全屏/画中画、观看进度和本地媒体传输。它同时服务首页/列表里的 Feed 播放器和图文详情的
-内嵌 `Player`。
+播放子系统负责把 `api_play`/帖子播放接口返回的媒体地址交付给统一原生播放引擎（桌面 `libmpv 2`、Android/TV `Media3`、iOS `MPVKit`/AVPlayer、HarmonyOS AVPlayer）或网页 `<video>`（hls.js / `flvPlayer`）：管理播放/暂停意图、硬/软解切换、音轨/字幕/章节、HLS 恢复、seek、倍速与定时关闭、自动连播、播放时钟、全屏/画中画、观看进度与本地媒体传输。它同时服务首页/列表里的 Feed 播放器、图文详情内嵌 `Player` 与 TV 播放页。
 
 不在这里负责：详情和标签门的请求策略（见 [feed-and-detail.md](feed-and-detail.md)）、
 上游线路选择与凭据（见 [upstream-lines.md](upstream-lines.md)）、网络代理与媒体字节
@@ -50,11 +47,17 @@
   [`balanceVolume.ts`](../../src/features/playback/balanceVolume.ts)、
   [`nextEpisodePreheat.ts`](../../src/features/playback/nextEpisodePreheat.ts)、
   [`useNextEpisodePrefetch.ts`](../../src/features/feed/useNextEpisodePrefetch.ts)。
-- 后端传输与原生音频会话：[`src-tauri/src/ios_media_http.rs`](../../src-tauri/src/ios_media_http.rs)、
+- 后端传输、统一原生播放后端与原生音频会话：[`src-tauri/src/native_player/mod.rs`](../../src-tauri/src/native_player/mod.rs)（[`mpv.rs`](../../src-tauri/src/native_player/mpv.rs)、[`android.rs`](../../src-tauri/src/native_player/android.rs)、[`ios.rs`](../../src-tauri/src/native_player/ios.rs)、[`ohos.rs`](../../src-tauri/src/native_player/ohos.rs) 及 [`ios_mpv_player.m`](../../src-tauri/src/ios_mpv_player.m)、[`ios_native_player.m`](../../src-tauri/src/ios_native_player.m)）、
+  [`src/features/playback/TrackMenu.tsx`](../../src/features/playback/TrackMenu.tsx)、
+  [`src/features/playback/AutoplaySetting.tsx`](../../src/features/playback/AutoplaySetting.tsx)、
+  [`src/features/playback/playbackRates.ts`](../../src/features/playback/playbackRates.ts)、
+  [`src-tauri/src/ios_media_http.rs`](../../src-tauri/src/ios_media_http.rs)、
   [`src-tauri/src/ios_media_session.rs`](../../src-tauri/src/ios_media_session.rs)、
   [`src-tauri/src/ios_media_session.m`](../../src-tauri/src/ios_media_session.m)、
   [`src-tauri/src/linux_http.rs`](../../src-tauri/src/linux_http.rs)、
   [`src-tauri/src/media/mod.rs`](../../src-tauri/src/media/mod.rs)、
+  [`src-tauri/src/media_flv.rs`](../../src-tauri/src/media_flv.rs)、
+  [`src-tauri/src/media_session.rs`](../../src-tauri/src/media_session.rs)、
   [`src-tauri/src/media_range.rs`](../../src-tauri/src/media_range.rs)、
   [`src-tauri/src/media/response.rs`](../../src-tauri/src/media/response.rs)、
   [`src-tauri/src/media/hls.rs`](../../src-tauri/src/media/hls.rs)、
@@ -100,7 +103,14 @@
 
 选季使用目标作品自身的详情、播放地址和历史，不继承前一季的集号或秒数。标准版替换当前播放路由；TV 播放切季同时替换下层详情，返回时落到所选季。[TV 续播](../../src/tv/player/content.ts)在目标集表加载后解析。仅当前季号明确且唯一、下一季连续且唯一时，末集结束提供下一季按钮；不自动跨季播放，不以搜索排名猜季序。
 
+鼠标点击或拖动进度条时，滑块在捕获期间持有焦点；松开后先结束捕获再释放鼠标焦点，左右方向键随即恢复播放器的五秒跳转。键盘主动聚焦进度条仍由原生滑块处理，音量条及文字输入框不参与播放器快捷键。
+
 ## 状态转换
+
+- Windows WebView2 从隐藏或失焦返回时，[前台画面检查](../../src/features/playback/foregroundFrame.ts) 只观察当前网页播放器的下一帧。
+  正常出帧即结束；两秒未出帧、时钟前进至少半秒、有限时长且当前位置已缓冲时，仅在原时间点重新定位一次。
+  不重载源、不主动播放。暂停、切源、拖动、画中画、再次隐藏和无帧回调能力时不补救。
+  此检查针对窗口合成恢复时音频继续但视频未出帧的情况，不以播放时钟代替首帧证据，也不判断已提交帧的像素内容。
 
 - `src` 变化：清理旧 HLS/原生连接 → 清空尺寸和错误 → `waiting` →
   manifest/metadata → `playing`、`paused` 或 `error`。
@@ -201,7 +211,7 @@
   原生 `MediaError.code = 4` 只表示资源未能加载，不断定编码不受支持；`MEDIA_CODEC` 保留给 hls.js 明确报告的编码错误。
   手动重试走同一个 `useProxyPlaybackRecovery` 路径。
 - 「平衡音量」（`balanceVolume.ts`，`hghubx_app_v1.balanceVolume`，默认 `false`）：在支持 MSE + Web Audio 的桌面端（Windows WebView2、macOS WKWebView、Chromium Linux）与移动端（Android、HarmonyOS）设置页展示入口并应用于 Feed 与图文内嵌 `Player`（排除 iOS 原生 AVPlayer 与 Linux WebKitGTK，且运行期 `setBalanceVolume` 同步按 `isBalanceVolumeSupported()` 兜底标记 `unsupported`）；共享 `AudioContext` 使用 `latencyHint: "playback"` 并按 `(AudioContext, video)` 缓存复用 `MediaElementAudioSourceNode`，首次有效手势（`pointerdown`/`click`/`keydown`/`touchend`，在 `AudioContext` 进入 `running` 前保持监听）解锁后挂接输入侧原始 RMS 分析（100ms 采样周期、保持等效平滑时间常数）、扣除 `video.volume` 偏移的慢速 AGC 与峰值限幅器（生产音频图由 `limiter` 直连 `wet`，不串联测试专用的 `outputAnalyser`；仅在调用 `getBalanceVolumeMetrics()` 或存在测试探针标记时才按需从 `limiter` 旁路挂接 `outputAnalyser`）；关闭时在 200ms 交叉淡出后断开湿声支路（含已挂接的旁路 `outputAnalyser`，同元素重新开启时重连）；`<VideoSurface>` 卸载时调用 `disposeBalanceVolume(video)`：仅在 `<video>` 实际脱离 DOM（`!video.isConnected`）时销毁链并清除定时器、解绑全部 5 个媒体事件监听与 `.disconnect()` 全部已创建节点（6 个核心节点及按需创建的 `outputAnalyser`），在 StrictMode 模拟清理期（元素仍在 DOM）保留干声通路不静音；切换音量/静音（`volumechange`）、重新挂接或切源（`loadstart` 重置增益与统计）后等待 180ms 缓冲区稳定再采样，缓冲态（`readyState < 3`）跳过 `tick()`；跨源无 CORS 源不挂接 `MediaElementAudioSourceNode`（标记 `unsupported`），页面失活、暂停、等待可读源或未挂接即退出/关闭时均调度 `scheduleContextIdleCheck` 在无在播元素时挂起 `AudioContext`。
-- 自定义「跳过片头 / 跳过片尾」（仅在设置页 [`SkipIntroOutroSetting.tsx`](../../src/features/settings/SkipIntroOutroSetting.tsx) 与 TV 端 [`src/tv/SettingsPage.tsx`](../../src/tv/SettingsPage.tsx) 调整，分别持久化于 `hghubx_app_v1` 与 `hghubx_tv_playback_v1` 的 `skipIntroSecs` / `skipOutroSecs`，范围 `0–600` 秒、默认 `0`）：标准版 `Feed` 通过 `VideoSurface` 的 `skipTiming`（单集/末集 `"intro"`，有下一集 `"both"`）驱动，TV 端由 [`src/tv/PlayerPage.tsx`](../../src/tv/PlayerPage.tsx) 驱动；历史续播、代理/切页恢复或用户手动拖动优先于自动跳过，且仅在总时长至少比跳过区间多 15 秒时触发；无下一集时片尾跳过不提前中断播放（TV 端片尾跳过还需同时开启「作品内自动续集」`autoplayNext`）；到达片尾窗口时先展示 5 秒可取消倒计时提示（支持「取消」或「立即下一集」，TV 端按返回键也可直接取消；暂停、拖动或失活时自动取消倒计时），取消后本集不再重复触发。
+- 自定义「跳过片头 / 跳过片尾」（仅在设置页 [`SkipIntroOutroSetting.tsx`](../../src/features/settings/SkipIntroOutroSetting.tsx) 与 TV 端 [`src/tv/SettingsPage.tsx`](../../src/tv/SettingsPage.tsx) 调整，分别持久化于 `hghubx_app_v1` 与 `hghubx_tv_playback_v1` 的 `skipIntroSecs` / `skipOutroSecs`，范围 `0–600` 秒、默认 `0`）：标准版 `Feed` 通过 `VideoSurface` 的 `skipTiming`（单集/末集 `"intro"`，有下一集且启用自动连播时 `"both"`）驱动，TV 端由 [`src/tv/PlayerPage.tsx`](../../src/tv/PlayerPage.tsx) 驱动；历史续播、代理/切页恢复或用户手动拖动优先于自动跳过，且仅在总时长至少比跳过区间多 15 秒时触发；无下一集时片尾跳过不提前中断播放（TV 端片尾跳过还需同时开启「作品内自动续集」`autoplayNext`）；到达片尾窗口时先展示 5 秒可取消倒计时提示（支持「取消」或「立即下一集」，TV 端按返回键也可直接取消；暂停、拖动或失活时自动取消倒计时），取消后本集不再重复触发。
 - 「定时退出」（[`sleepTimer.ts`](../../src/shared/model/sleepTimer.ts)、[`SleepTimerHost.tsx`](../../src/shared/ui/SleepTimerHost.tsx)、[`SleepTimerSetting.tsx`](../../src/features/settings/SleepTimerSetting.tsx)）：纯外部状态 store（不依赖 `store.tsx`，标准版与 TV 版共用），支持关闭、「播完当前集」、15/30/45/60/90 分钟预设、1–480 分钟自定义时长与运行时一键 `+15 分钟` 延长；桌面播控条（[`PlayerControls.tsx`](../../src/features/playback/PlayerControls.tsx)）、移动端「更多」面板（[`PlaybackSettingsPanel.tsx`](../../src/features/feed/PlaybackSettingsPanel.tsx)）、标准版设置页「播放」分组及 TV 端「播放选项 / 设置 → 播放」均提供统一入口。倒计时使用墙钟 `endsAt`（关闭时零定时器），剩 30 秒发出轻提示；「播完当前集」在 `VideoSurface`（含片尾跳过与近片尾兜底）及 TV `PlayerPage` 切集前经 `consumeSleepTimerEpisodeEnd()` 拦截，暂停播放且不自动跳下一集。到点后立即经 `hg:sleep-timer-fired` 暂停全部 `<video>`/`<audio>`、清除播放意图并停止 HLS 加载、预留 260ms 落盘观看进度：桌面三端（Windows / macOS / Linux）调用 [`exitApp()`](../../src/shared/lib/appLifecycle.ts) 退出应用，Android / Android TV 经 `exitApp()` 安全退回后台（避免 `finishAffinity` 延迟终止进程导致闪退）；依不变量 14 注明底层限制：iOS 与 HarmonyOS 受系统应用生命周期规范限制不允许应用主动终止进程，到点后统一暂停播放、停载并弹出提示。
 - 「OLED 防烧屏」（[`OledBurnInGuard.tsx`](../../src/shared/ui/OledBurnInGuard.tsx)，默认关闭）：保留静态
   界面位移与待机暗屏；暂停/静止时，标准版在无操作 3 分钟后、TV 版在 2 分钟后开启暗屏遮罩（TV 版文案使用 `tv.pressAnyKeyToWake`）。
@@ -236,6 +246,18 @@
 
 - 「设置 → 诊断与日志 → 播放诊断日志」是统一入口。一次导出保留启用期间的源调用和取页阶段（见 [视频源插件](source-plugins.md)）、媒体代理结果、播放器开始加载、首帧数据、起播、缓冲和恢复事件。取页耗时与首帧／起播耗时分开，诊断不额外发起请求、不改变任何失败恢复。
 - 只记录脱敏编号、阶段、状态、时间、可观察到的缓存与失败类别，不记录实际播放地址、请求内容或凭据。前端最多一批写入在途，后端写入有队列与单条大小上限；记录因积压、超限而丢弃，或跨 IPC 写入未获确认时，下次成功写入会注明数量。落盘换卷和导出保留各自上限（见 [存储与偏好](storage-and-preferences.md)）。
+
+## 标准版自动连播
+
+播放器「更多」和「设置 → 播放」共用[自动连播选项](../../src/features/playback/AutoplaySetting.tsx)。此偏好只决定视频列表的自动行为，不改变手动选集、上下滑、媒体键、图文分段或独立 TV 版的连播开关。
+
+| 模式 | 同剧还有分集 | 单集或末集 |
+|---|---|---|
+| 播完暂停 | 保留当前集，暂不跳片尾、不为下一集预热 | 停在当前视频 |
+| 仅同剧（默认） | 按服务器的分集顺序续播 | 停止，保留原有下一季手动入口 |
+| 连续播放 | 优先续播同剧 | 按当前列表播放下一部，到末尾停止 |
+
+[播放表面](../../src/features/playback/VideoSurface.tsx)把片尾跳过、接近末尾的兼容回调与原生结束事件合并处理，先检查定时器，再通知页面。定时器到期或「播完当前集」拦截后，不得因第二次结束事件自动换条。自然结束时清除当前媒体的续播意图，避免窗口恢复时重播；手动播放和新媒体仍能正常起播。关闭连播不清空原有片头、片尾秒数。
 
 ## 验证命令
 
@@ -272,3 +294,27 @@ CSS 横屏到系统横屏、自动旋转回合和退出时的列表重锚；Wind
 - 网络与局域网边界：默认严格要求公网 `https://` 并复用共享连接池与 DNS 固定；用户可在单条服务器配置中显式开启「允许局域网或明文 HTTP」，仅对该服务器放行 `http://` 与私网/回环地址并强制绕过系统代理、锁定重定向同主机。
 - 匹配与限流保护：支持按源记忆「本源自动加载弹幕」（默认仅按需开启，避免对成人/无需弹幕源与快速划切请求打爆限流）；起播稳定 `400ms` 后才发起自动匹配（已有绑定或源原生弹幕为 `150ms`）；首次 `danmaku_match` 命中即刻返回拉取 `comment/{episodeId}`，并在弹幕展示后后台异步预取完整分集列表供切集复用；同一播放会话起播解锁后暂停/继续不中止请求也不清空已加载弹幕；提供手动搜索、换集绑定、时间偏移（`±0.5s`/`±5s`）、样式与关键词/正则屏蔽、重复合并。
 - 渲染与平台限制：[`DanmakuCanvas.tsx`](../../src/features/danmaku/DanmakuCanvas.tsx) 与 [`danmakuEngine.ts`](../../src/features/danmaku/danmakuEngine.ts) 使用单 `<canvas>` + 离屏文本位图 LRU（256 项）叠加于 `VideoSurface`，加载或 seek 后即时预铺最近 4 秒内的至多 12 条弹幕以避免空白等待；暂停、失活、`document.hidden` 或原生画中画时立即停表（依不变量 14：系统原生画中画仅接管 `<video>` 视频轨本身，无法叠加 WebView Canvas 弹幕，退出画中画后自动恢复）。
+
+## 统一原生播放内核与硬软解切换
+
+- 「播放引擎」（`hghubx_direct_player_v1`：`auto` / `native` / `web`）统一覆盖直放（MP4、MKV、WebM、MOV、TS、OGV、AVI 等）、HLS（`.m3u8`）与 HTTP-FLV 直播，不再局限于直放 MP4。启动时通过 `native_player_capabilities` 探测当前平台原生后端（桌面 `libmpv 2`、Android/TV `Media3`、iOS 内置 `AVPlayer` 与可选 `ios-mpv` 编译槽、HarmonyOS 原生 `AVPlayer`）及能力；原生后端就绪且未禁用原生引擎时，`canDecodeHevc()` 直接回报支持 HEVC，避免受限于 WebView 解码探测而误降画质。
+- 自动模式下，当原生后端就绪且协议/封装受当前后端支持时直接走原生内核（Android / iOS / HarmonyOS 端若显式开启依赖 DOM 像素回读的画面增强或微光，自动模式暂留网页路径，出现解码错误或有声无画时自动切原生；iOS 默认 `AVPlayer` 与 HarmonyOS `AVPlayer` 对不支持的 MKV/WebM/OGV/AVI/FLV 自动留给网页路径）；未检测到原生组件时无缝走网页内核。原生失败后仅回退网页一次，不循环切换。
+- 「硬件解码」（`hghubx_decoder_mode_v1`：`auto` / `hw-copy` / `sw`）仅在后端支持多档解码模式（`decoderModes.length > 1`，桌面 `libmpv 2`、Android/TV `Media3` 与启用 `ios-mpv` 的 iOS 构建）时在设置页及播放中「音轨、字幕与章节」弹窗内展示并支持实时热切换：
+  - 桌面 `libmpv 2` 在 `auto` / `hw-copy` 模式下启用 `hwdec=auto-copy`（`hwdec-codecs=all`），支持 GPU 硬解回拷并在驱动/编码不兼容时自动回退 FFmpeg 软解；`sw` 模式设为 `hwdec=no`；同步开启 128 MiB 环形缓冲（`cache=yes`、`demuxer-max-bytes=134217728`、`demuxer-readahead-secs=60`）与 WebGL2 60fps 纹理上屏（不支持 WebGL 时回退 2D Canvas）。桌面正式安装包默认随包内置严格 LGPLv2.1+（`-Dgpl=false`，不含 GPL 标志）的 `libmpv 2` 动态库与许可声明（Windows `lib/libmpv-2.dll` 覆盖 NSIS 与便携包、macOS 分架构 `Contents/Frameworks/libmpv.2.dylib`、Linux `/usr/lib/hghubx/libmpv.so.2` 覆盖 `.deb` 与 `.rpm`），运行期优先加载应用目录内的受保护内置库，移除后仍自动回退系统 `libmpv 2` 或网页内核。
+  - Android / TV `Media3` 在 `auto` 模式下优先硬解并允许渲染失败后单次软解兜底、`hw-copy` 优先标准兼容硬件解码器、`sw` 强制纯软件解码器；运行期切换保留当前位置、播放意图、速率、音量与轨道选择。
+  - iOS 双后端原生播放器（`src-tauri/src/native_player/ios.rs`）：
+    - 默认内置 `AVPlayer`（`src-tauri/src/ios_native_player.m`，零额外体积，用于未启用 `ios-mpv` 的本地开发或轻量构建）：在 `WKWebView` 下层挂载 `AVPlayerLayer` 透明打洞渲染（支持 CSS `.fs-landscape` 90° 旋转对齐、三种画面填充、原生音轨/字幕选择、VideoToolbox HEVC、`MPNowPlayingInfoCenter` / `MPRemoteCommandCenter` 锁屏播控、后台音频图层剥离及原生 `AVPictureInPictureController` 画中画），静音与音量直接在进程内调节 `AVPlayer`，不撕裂 `AVAudioSession`。
+    - 正式 iOS 包启用 `ios-mpv` Cargo feature（`src-tauri/src/ios_mpv_player.m` + `scripts/patch-ios-mpvkit.mjs` 接入固定版本 `MPVKit 1.1.1` 的严格 LGPLv2.1+ `MPVKit` 产品，绝不接入 `MPVKit-GPL`）：在 `WKWebView` 下层通过 `HGMetalLayer`（`CAMetalLayer` + MoltenVK `vo=gpu-next` + `gpu-context=moltenvk`）透明打洞渲染，完整支持直放（含 MKV/WebM/OGV/AVI）、HLS 与 HTTP-FLV、ASS/SRT 字幕、章节、运行期 `auto`（`videotoolbox`）/ `hw-copy`（`videotoolbox-copy`）/ `sw`（`no`）硬软解热切换、进程内 AudioUnit 静音与音量（不撕裂 `AVAudioSession`）、`.fs-landscape` 90° 图层旋转与退后台自动关视频保音频（避免后台 Metal 提交被系统终止）；受系统限制 `CAMetalLayer` 不支持 `AVPlayerLayer` 画中画，因此仅在 `AVPlayer` 后端注册原生画中画控制器。
+  - HarmonyOS 原生 `AVPlayer` 后端（`src-tauri/src/native_player/ohos.rs` + `NativePlayerBridgePlugin.ets`，`hghubx.player`）经 `@ohos-rs/ability` 的 `appendUnderlayChild` 在透明 `ArkWeb`（`RenderMode.SYNC_RENDER`）下层挂载 `XComponent` 渲染 `@kit.MediaKit` `AVPlayer`，消费同一条 `127.0.0.1` 作用域化回环租约（`/seg`、`/hls`），支持 HEVC/H.264 硬件解码、三种画面填充、CSS `.fs-landscape` 90° 旋转、内嵌多音轨/字幕选择与实时统计浮层；对 `AVPlayer` 不支持的 MKV/WebM/OGV/AVI/FLV 自动留给网页与 `flvPlayer` 通路。
+- 「播放信息浮层」（`hghubx_playback_stats_v1`）支持原生（`libmpv` / `Media3` / `AVPlayer`）与网页双路径每秒刷新一次诊断信息（引擎、硬/软解、解码器名、视音频编码、分辨率/帧率、色彩空间、前向缓冲与丢帧数），后台或不可见时自动停表。
+- `native/EngineBoundary.tsx` 按播放路由、逻辑流和测量标识隔离切换，保留进度和播放意图；原生控件适配层的隐藏 `<video>` 只承载时钟、弹幕与事件，不加载第二份媒体。
+- 验收：覆盖 HEVC MP4/MKV、HLS、FLV、运行期 `auto`/`hw-copy`/`sw` 热切、音轨/字幕/章节、有声无画回退、暂停中切换、切集离开返回、无原生库回退、iOS 开关静音连播/旋转/画中画、遥控器与熄屏；须核对画面实际更新、单路音频和恢复位置。
+
+## 音轨、字幕与章节
+
+- 标准版从控制栏或「更多」进入「音轨、字幕与章节」；TV 从播放选项进入。通过 `VideoHandle.tracks/selectTrack` 获取当前会话的选择项。网页路径受浏览器暴露的音轨、字幕轨和章节提示限制；不推测无权限的资源。字幕编号 `-1` 为关闭。菜单操作失败不触发播放内核切换。
+- 验收重点：两条音轨、字幕开关、章节定位、切集期间旧菜单失效。构建通过不代表解码器已验证。
+
+### 直放续播
+
+网页内核的直放历史起点在本次媒体的元数据就绪后应用一次，不覆盖已发起的定位、换源恢复或显式暂停。历史续播等待期间忽略初始零秒通知。

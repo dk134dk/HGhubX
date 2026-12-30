@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   isMobile,
@@ -36,20 +36,15 @@ import {
   ILockF,
   IRefresh,
 } from "../shared/ui/icons";
-import { Button, Input } from "../shared/ui/ios/controls";
+import { Button } from "../shared/ui/ios/controls";
 import { DialogHeader, Modal, Sheet } from "../shared/ui/ui";
 import SourceCheckbox from "../features/settings/SourceCheckbox";
 import {
-  applyImportGroupTarget,
-  EMPTY_ORGANIZATION,
-  organizationEntry,
-  readSourceOrganization,
-  SOURCE_GROUP_NAME_LIMIT,
-  updateSourceOrganization,
-  type ImportGroupTarget,
-  type SourceOrganization,
-} from "../shared/model/sourceOrganization";
-import { useSourceOrganization } from "../shared/model/useSourceOrganization";
+  assignImportGroups,
+  EMPTY_GROUP_SELECTION,
+  type GroupSelection,
+  SourceGroupPicker,
+} from "../features/settings/SourceGroupPicker";
 import "./source-import-preview.css";
 
 const SubscriptionPicker = lazy(() => import("../features/settings/SubscriptionPicker"));
@@ -111,12 +106,10 @@ function SinglePreviewDetails({
   item,
   input,
   toast,
-  children,
 }: {
   item: SourcePreviewItem;
   input: string;
   toast: (msg: string, tone?: "ok" | "info") => void;
-  children?: ReactNode;
 }) {
   const [showAllDomains, setShowAllDomains] = useState(false);
   const sig = previewSignatureMeta(item.signature);
@@ -184,67 +177,8 @@ function SinglePreviewDetails({
         </section>
       )}
 
-      {children}
-
       <RawSourceDisclosure input={input} toast={toast} />
     </>
-  );
-}
-
-/** 导入到分组选择器：不分组 / 已有自定义分组 / 新建分组（bundle 另有保持现状）。 */
-function ImportGroupPicker({
-  organization,
-  target,
-  onChange,
-  showKeep,
-  busy,
-}: {
-  organization: SourceOrganization;
-  target: ImportGroupTarget;
-  onChange: (target: ImportGroupTarget) => void;
-  showKeep: boolean;
-  busy: boolean;
-}) {
-  const chip = (key: string, selected: boolean, label: string, onClick: () => void) => (
-    <button
-      key={key}
-      type="button"
-      disabled={busy}
-      aria-pressed={selected}
-      className={`hg-imp-chip is-selectable pressable${selected ? " is-selected" : ""}`}
-      onClick={onClick}
-    >
-      {label}
-    </button>
-  );
-  return (
-    <section className="hg-imp-section">
-      <div className="hg-imp-eyebrow">{tr("source.importGroupTitle")}</div>
-      <div className="hg-imp-chips" role="group" aria-label={tr("source.importGroupTitle")}>
-        {showKeep && chip("keep", target.kind === "keep", tr("source.importGroupKeep"), () => onChange({ kind: "keep" }))}
-        {chip("none", target.kind === "none", tr("source.importGroupNone"), () => onChange({ kind: "none" }))}
-        {organization.groups.map((group) => chip(
-          group.id,
-          target.kind === "group" && target.groupId === group.id,
-          group.name,
-          () => onChange({ kind: "group", groupId: group.id }),
-        ))}
-        {chip("new", target.kind === "new", tr("settings.newGroup"), () => {
-          if (target.kind !== "new") onChange({ kind: "new", name: "" });
-        })}
-      </div>
-      {target.kind === "new" && (
-        <Input
-          value={target.name}
-          disabled={busy}
-          maxLength={SOURCE_GROUP_NAME_LIMIT}
-          placeholder={tr("settings.groupName")}
-          aria-label={tr("settings.groupName")}
-          onChange={(event) => onChange({ kind: "new", name: event.currentTarget.value })}
-          className="hg-imp-group-input"
-        />
-      )}
-    </section>
   );
 }
 
@@ -257,7 +191,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
   useLocale();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const [showImporting, setShowImporting] = useState(false);
+  const [groupSelection, setGroupSelection] = useState<GroupSelection>(EMPTY_GROUP_SELECTION);
   const [error, setError] = useState("");
   const [subscription, setSubscription] = useState<SubscriptionPreview | null>(null);
 
@@ -267,11 +201,8 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
   const [previewError, setPreviewError] = useState("");
   const [preview, setPreview] = useState<SourceImportPreview | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const organization = useSourceOrganization();
-  const [groupTarget, setGroupTarget] = useState<ImportGroupTarget>({ kind: "keep" });
 
   const busyRef = useRef(false);
-  const autoStartedRef = useRef(false);
   const mountedRef = useRef(true);
   const previewReqRef = useRef(0);
   const activePreviewIdRef = useRef<string | null>(null);
@@ -287,7 +218,6 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
     : file.error === "invalid_json" ? tr("app.theFileIsNotAValid")
     : tr("app.failedToReadFile");
   const canImportFile = Boolean(file && !readError && (file.hasPayload || input));
-  const autoFile = canImportFile;
 
   const discardStagedPreview = useCallback((id?: string | null) => {
     const target = id ?? activePreviewIdRef.current;
@@ -308,7 +238,9 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
   }, [discardStagedPreview]);
 
   const close = useCallback(() => {
+    previewReqRef.current += 1;
     discardStagedPreview();
+    setGroupSelection(EMPTY_GROUP_SELECTION);
     setSubscription(null);
     setError("");
     setPreviewError("");
@@ -323,6 +255,8 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
     setPreviewError("");
     setError("");
     setPreview(null);
+    setGroupSelection(EMPTY_GROUP_SELECTION);
+    setSelectedIds(new Set());
     try {
       const res = await api.sourcePreviewImport(input);
       if (!mountedRef.current || previewReqRef.current !== reqId) {
@@ -339,14 +273,6 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
       setPreview(res);
       if (res.kind === "bundle") {
         setSelectedIds(new Set(res.items.map((item) => item.id)));
-        // bundle 里各源现有归属可能不同，默认保持现状，选了才统一应用。
-        setGroupTarget({ kind: "keep" });
-      } else {
-        // 单源默认选中它现在的分组（未分组则为不分组），重新导入不踢出分组。
-        let current: SourceOrganization = EMPTY_ORGANIZATION;
-        try { current = readSourceOrganization(); } catch { /* 组织数据损坏时按未分组处理 */ }
-        const groupId = organizationEntry(current, res.item.id).groupId;
-        setGroupTarget(groupId ? { kind: "group", groupId } : { kind: "none" });
       }
     } catch (e) {
       if (!mountedRef.current || previewReqRef.current !== reqId) return;
@@ -363,18 +289,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
     void loadPreview();
   }, [isDeepLink, loadPreview]);
 
-  // 导入成功后、关卡片与通知刷新之前落分组，保证列表刷新时归属已生效。
-  const applyGroupTarget = useCallback((ids: readonly string[]): boolean => {
-    if (!ids.length || groupTarget.kind === "keep") return true;
-    try {
-      updateSourceOrganization((state) => applyImportGroupTarget(state, ids, groupTarget));
-      return true;
-    } catch {
-      return false;
-    }
-  }, [groupTarget]);
-
-  const handleResolveOutcome = useCallback((res: SourceResolveResult) => {
+  const handleResolveOutcome = (res: SourceResolveResult) => {
     if (res.kind === "subscription") {
       setSubscription(res.preview);
       return;
@@ -391,35 +306,28 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
         setError(failedNote || tr("common.failed"));
         return;
       }
-      const grouped = applyGroupTarget(res.imported.map((summary) => summary.id));
+      const groupWarning = assignImportGroups(res.imported.map((source) => source.id), groupSelection);
       activePreviewIdRef.current = null;
       close();
       notifySourceChanged();
       toast(
-        !grouped
-          ? tr("source.couldNotSaveVideoSourcePreferences")
-          : res.failed.length > 0
-            ? tr("app.importedVideoSourcesFailed", res.imported.length, res.failed.length)
-            : tr("app.importedVideoSources", res.imported.length),
-        !grouped || res.failed.length > 0 ? "info" : "ok",
+        groupWarning || (res.failed.length > 0
+          ? tr("app.importedVideoSourcesFailed", res.imported.length, res.failed.length)
+          : tr("app.importedVideoSources", res.imported.length)),
+        groupWarning || res.failed.length > 0 ? "info" : "ok",
       );
       onImported();
       return;
     }
-    const grouped = applyGroupTarget([res.summary.id]);
+    const groupWarning = assignImportGroups([res.summary.id], groupSelection);
     activePreviewIdRef.current = null;
     close();
     notifySourceChanged();
-    toast(
-      grouped
-        ? tr("common.importedV", res.summary.name, res.summary.version)
-        : tr("source.couldNotSaveVideoSourcePreferences"),
-      grouped ? "ok" : "info",
-    );
+    toast(groupWarning || tr("common.importedV", res.summary.name, res.summary.version), groupWarning ? "info" : "ok");
     onImported();
-  }, [close, toast, onImported, applyGroupTarget]);
+  };
 
-  const confirmImport = useCallback(async () => {
+  const confirmImport = async () => {
     if (busyRef.current || readError) return;
     if (file) {
       if (!file.hasPayload && !input) return;
@@ -430,7 +338,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
         const res = file.hasPayload
           ? await api.sourceResolveFileImport(file.id, true)
           : await api.sourceResolveImport(input, true);
-        handleResolveOutcome(res);
+        if (mountedRef.current) handleResolveOutcome(res);
       } catch (e) {
         setError(formatSourceImportError(e).message);
       } finally {
@@ -440,17 +348,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
       return;
     }
 
-    if (!preview || preview.kind === "subscription") return;
-    if (groupTarget.kind === "new") {
-      const name = groupTarget.name.trim().replace(/\s+/g, " ");
-      const duplicate = organization.groups.some(
-        (group) => group.name.normalize("NFKC").toLowerCase() === name.normalize("NFKC").toLowerCase(),
-      );
-      if (!name || duplicate) {
-        setError(tr("settings.enterAUniqueGroupName"));
-        return;
-      }
-    }
+    if (!preview || preview.kind === "subscription" || preview.previewId !== activePreviewIdRef.current) return;
     const ids = preview.kind === "bundle" ? Array.from(selectedIds) : null;
     if (preview.kind === "bundle" && (!ids || ids.length === 0)) return;
     busyRef.current = true;
@@ -458,10 +356,13 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
     setError("");
     try {
       const res = await api.sourceCommitPreview(preview.previewId, ids, true);
+      if (!mountedRef.current || activePreviewIdRef.current !== preview.previewId) return;
       handleResolveOutcome(res);
     } catch (e) {
+      if (!mountedRef.current || activePreviewIdRef.current !== preview.previewId) return;
       if (isPreviewExpiredError(e)) {
         activePreviewIdRef.current = null;
+        setGroupSelection(EMPTY_GROUP_SELECTION);
         setPreview(null);
         setPreviewError(formatSourceImportError(e).message);
       } else {
@@ -471,22 +372,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
       busyRef.current = false;
       setBusy(false);
     }
-  }, [readError, file, input, preview, selectedIds, handleResolveOutcome, groupTarget, organization.groups]);
-
-  useEffect(() => {
-    if (!autoFile || autoStartedRef.current) return;
-    autoStartedRef.current = true;
-    void confirmImport();
-  }, [autoFile, confirmImport]);
-
-  useEffect(() => {
-    if (!autoFile || !busy || subscription || error) {
-      setShowImporting(false);
-      return undefined;
-    }
-    const timer = window.setTimeout(() => setShowImporting(true), 200);
-    return () => window.clearTimeout(timer);
-  }, [autoFile, busy, subscription, error]);
+  };
 
   const confirmSubscription = async (items: SubscriptionSiteInput[]) => {
     if (busyRef.current || !items.length) return;
@@ -495,6 +381,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
     setError("");
     try {
       const res = await api.sourceImportSubscription(items, true);
+      if (!mountedRef.current) return;
       if (!res.imported.length) {
         setError(res.failed.length > 0
           ? tr(
@@ -505,13 +392,14 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
           : tr("common.failed"));
         return;
       }
+      const groupWarning = assignImportGroups(res.imported.map((source) => source.id), groupSelection);
       close();
       notifySourceChanged();
       toast(
-        res.failed.length > 0
+        groupWarning || (res.failed.length > 0
           ? tr("app.importedVideoSourcesFailed", res.imported.length, res.failed.length)
-          : tr("app.importedVideoSources", res.imported.length),
-        res.failed.length > 0 ? "info" : "ok",
+          : tr("app.importedVideoSources", res.imported.length)),
+        groupWarning || res.failed.length > 0 ? "info" : "ok",
       );
       onImported();
     } catch (e) {
@@ -522,25 +410,30 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
     }
   };
 
-  if (autoFile && !subscription && !error && !showImporting) return null;
-
   const handleClose = () => {
-    if (!busy) close();
+    if (!busyRef.current) close();
   };
+
+  const groupPicker = (
+    <div className="min-w-0 shrink-0">
+      <SourceGroupPicker value={groupSelection} onChange={setGroupSelection} disabled={busy} />
+    </div>
+  );
 
   // External file import & subscription picker retain their existing compact Modal flow.
   if (file || subscription) {
     return (
       <Modal open onClose={handleClose} label={tr("common.importSource")} width={subscription ? 480 : 420} dismissible={!busy}>
         {subscription ? (
-          <div className="p-4 space-y-3">
+          <div className="min-w-0 min-h-0 scroll-y p-4 space-y-3">
             {error && <p role="alert" className="text-[12px] text-danger break-words">{error}</p>}
             <LiveSourceTransferProgress kind="import" active={busy} />
+            {groupPicker}
             <Suspense fallback={null}>
               <SubscriptionPicker
                 preview={subscription}
                 busy={busy}
-                onCancel={close}
+                onCancel={handleClose}
                 onConfirm={confirmSubscription}
               />
             </Suspense>
@@ -548,15 +441,16 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
         ) : (
           <>
             <DialogHeader title={tr("common.importSource")} onClose={handleClose} closeDisabled={busy} />
-            <div className="p-5 pt-4 space-y-3">
+            <div className="min-w-0 min-h-0 scroll-y p-5 pt-4 space-y-3">
               <div className="select-text p-2.5 rounded-(--r-sm) bg-s3 text-[12px] text-on font-mono break-all max-h-28 overflow-y-auto">
                 {file ? file.name : input}
               </div>
               {readError && <p role="alert" className="text-[12px] text-danger break-words">{readError}</p>}
+              {canImportFile && groupPicker}
               {error && <p role="alert" className="text-[12px] text-danger break-words">{error}</p>}
               <LiveSourceTransferProgress kind="import" active={busy} />
               <div className="flex gap-2 pt-1">
-                <Button variant="secondary" disabled={busy} onClick={close} className="flex-1 h-9 rounded-(--r-ctl) text-[13px] pressable">
+                <Button variant="secondary" disabled={busy} onClick={handleClose} className="flex-1 h-9 rounded-(--r-ctl) text-[13px] pressable">
                   {tr("common.close")}
                 </Button>
                 {canImportFile && (
@@ -566,7 +460,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
                         <SourceTransferSpinner size="sm" tone="on-primary" />
                         <span>{tr("common.importing")}</span>
                       </span>
-                    ) : tr("common.retry")}
+                    ) : error ? tr("common.retry") : tr("common.import")}
                   </Button>
                 )}
               </div>
@@ -777,15 +671,8 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
                   <span>{error}</span>
                 </div>
               )}
-              <SinglePreviewDetails item={item} input={input} toast={toast}>
-                <ImportGroupPicker
-                  organization={organization}
-                  target={groupTarget}
-                  onChange={setGroupTarget}
-                  showKeep={false}
-                  busy={busy}
-                />
-              </SinglePreviewDetails>
+              {groupPicker}
+              <SinglePreviewDetails item={item} input={input} toast={toast} />
             </div>
 
             <footer className="hg-imp-footer">
@@ -869,6 +756,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
               </div>
             )}
 
+            {groupPicker}
             <div className="hg-imp-bundle-bar">
               <span className="hg-imp-bundle-count hg-imp-tnum">
                 {tr("source.previewSelectedCount", selectedCount, bundleSummary.total)}
@@ -960,14 +848,6 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
               })}
             </div>
 
-            <ImportGroupPicker
-              organization={organization}
-              target={groupTarget}
-              onChange={setGroupTarget}
-              showKeep
-              busy={busy}
-            />
-
             {preview.invalid.length > 0 && (
               <div className="hg-imp-invalid-note" role="status">
                 {tr(
@@ -1005,6 +885,6 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
   );
 
   return isMobile
-    ? <Sheet label={tr("common.importSource")} open onClose={handleClose} dismissible={!busy}>{dialogBody}</Sheet>
+    ? <Sheet label={tr("common.importSource")} open onClose={handleClose} dismissible={!busy} avoidNativeKeyboard>{dialogBody}</Sheet>
     : <Modal label={tr("common.importSource")} open onClose={handleClose} width={dialogWidth} dismissible={!busy}>{dialogBody}</Modal>;
 }

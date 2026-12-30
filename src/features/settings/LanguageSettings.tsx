@@ -1,13 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   BUILTIN_METAS,
   compareByEnglishName,
   downloadAndApplyLocale,
-  filterDownloadablePacks,
   formatLocaleOptionSummary,
   getLocaleIndexLetter,
   getLocaleMeta,
-  refreshLocaleRegistry,
   removeLocalePack,
   setLocale,
   tr,
@@ -16,9 +14,8 @@ import {
 } from "../../shared/i18n";
 import { formatPackSize } from "../../shared/i18n/packs";
 import { useToast } from "../../shared/model/store";
-import { ICheck, IRefresh } from "../../shared/ui/icons";
+import { ICheck } from "../../shared/ui/icons";
 import { Button } from "../../shared/ui/ios/controls";
-import { Loader } from "../../shared/ui/ios/effects";
 import { ConfirmDialog } from "../../shared/ui/ui";
 import "./language-settings.css";
 
@@ -34,17 +31,12 @@ function formatDownloadPhase(task: DownloadTaskState): string {
   return tr("i18n.downloading");
 }
 
-export default function LanguageSettings({ open = true }: { open?: boolean }) {
+export default function LanguageSettings() {
   const catalog = useLocaleCatalog();
   const toast = useToast();
   const [busyLocale, setBusyLocale] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<{ code: string; summary: string } | null>(null);
   const [removeError, setRemoveError] = useState("");
-
-  // Lazy-fetch official community language pack catalog only when the Language section expands.
-  useEffect(() => {
-    if (open) void refreshLocaleRegistry();
-  }, [open]);
 
   const communityInstalled = useMemo(
     () => catalog.installed.filter((item) => !item.builtin).sort(compareByEnglishName),
@@ -53,10 +45,6 @@ export default function LanguageSettings({ open = true }: { open?: boolean }) {
   const registryByLocale = useMemo(
     () => new Map((catalog.registry?.packs ?? []).map((pack) => [pack.locale, pack])),
     [catalog.registry],
-  );
-  const downloadable = useMemo(
-    () => filterDownloadablePacks(catalog.registry, catalog.installed),
-    [catalog.registry, catalog.installed],
   );
 
   const handleSwitch = async (code: string) => {
@@ -128,9 +116,10 @@ export default function LanguageSettings({ open = true }: { open?: boolean }) {
           {BUILTIN_METAS.map((item) => {
             const active = catalog.locale === item.code;
             const recommended = catalog.recommendedLocale === item.code && !active;
-            const indexLetter = getLocaleIndexLetter(item.englishName, item.code);
+            const primaryName = item.label || item.englishName || item.code;
+            const indexLetter = getLocaleIndexLetter(item.englishName, item.code, item.label);
             const subParts = [
-              item.label && item.label.toLowerCase() !== item.englishName.toLowerCase() ? item.label : "",
+              item.englishName && item.englishName.toLowerCase() !== primaryName.toLowerCase() ? item.englishName : "",
               item.code,
             ].filter(Boolean);
             return (
@@ -148,7 +137,7 @@ export default function LanguageSettings({ open = true }: { open?: boolean }) {
                     <span className="hg-lang-index" aria-hidden="true">{indexLetter}</span>
                     <span className="hg-lang-info">
                       <span className="hg-lang-name-row">
-                        <span className="hg-lang-native">{item.englishName}</span>
+                        <span className="hg-lang-native">{primaryName}</span>
                         {recommended && <span className="hg-lang-badge is-rec">{tr("common.recommended")}</span>}
                       </span>
                       {subParts.length > 0 && <span className="hg-lang-sub">{subParts.join(" · ")}</span>}
@@ -183,10 +172,11 @@ export default function LanguageSettings({ open = true }: { open?: boolean }) {
                 item.packVersion &&
                 regPack.packVersion !== item.packVersion,
               );
-              const englishName = item.englishName || item.label || item.code;
-              const indexLetter = getLocaleIndexLetter(englishName, item.code);
+              const primaryName = item.label || item.englishName || item.code;
+              const englishName = item.englishName || "";
+              const indexLetter = getLocaleIndexLetter(englishName, item.code, item.label);
               const subParts = [
-                item.label && item.label.toLowerCase() !== englishName.toLowerCase() ? item.label : "",
+                englishName && englishName.toLowerCase() !== primaryName.toLowerCase() ? englishName : "",
                 item.code,
                 formatPackSize(item.sizeBytes),
               ].filter(Boolean);
@@ -206,7 +196,7 @@ export default function LanguageSettings({ open = true }: { open?: boolean }) {
                       <span className="hg-lang-index" aria-hidden="true">{indexLetter}</span>
                       <span className="hg-lang-info">
                         <span className="hg-lang-name-row">
-                          <span className="hg-lang-native">{englishName}</span>
+                          <span className="hg-lang-native">{primaryName}</span>
                           {typeof item.coverage === "number" && item.coverage < 100 && (
                             <span className="hg-lang-badge">{tr("i18n.percentTranslated", item.coverage)}</span>
                           )}
@@ -275,121 +265,6 @@ export default function LanguageSettings({ open = true }: { open?: boolean }) {
           </div>
         </div>
       )}
-
-      <div className="hg-lang-block">
-        <div className="hg-lang-group-head">
-          <span className="hg-lang-group-label">{tr("i18n.moreOfficialPacks")}</span>
-          <Button
-            type="button"
-            className="hg-lang-refresh"
-            aria-label={tr("i18n.refreshLanguageList")}
-            disabled={catalog.registryStatus === "loading"}
-            onClick={() => void refreshLocaleRegistry(true)}
-          >
-            <IRefresh size={14} className={catalog.registryStatus === "loading" ? "hg-lang-spin" : ""} />
-          </Button>
-        </div>
-
-        {catalog.registryStatus === "loading" && !catalog.registry && (
-          <div className="hg-lang-state" role="status">
-            <Loader label={tr("i18n.loadingLanguages")} className="size-4" />
-            <span>{tr("i18n.loadingLanguages")}</span>
-          </div>
-        )}
-
-        {catalog.registryStatus === "error" && (
-          <div className="hg-lang-error-box" role="alert">
-            <span>{catalog.registryError || tr("i18n.failedToLoadLanguages")}</span>
-            <Button
-              type="button"
-              className="hg-lang-act"
-              data-locale-retry=""
-              onClick={() => void refreshLocaleRegistry(true)}
-            >
-              {tr("common.retry")}
-            </Button>
-          </div>
-        )}
-
-        {downloadable.length > 0 && (
-          <div className="hg-lang-list" role="list" aria-label={tr("i18n.moreOfficialPacks")}>
-            {downloadable.map((pack) => {
-              const task = catalog.downloads[pack.locale];
-              const downloading = isDownloadingTask(task);
-              const recommended = catalog.recommendedLocale === pack.locale;
-              const englishName = pack.name || pack.nativeName || pack.locale;
-              const indexLetter = getLocaleIndexLetter(englishName, pack.locale);
-              const subParts = [
-                pack.nativeName && pack.nativeName.toLowerCase() !== englishName.toLowerCase() ? pack.nativeName : "",
-                pack.locale,
-                formatPackSize(pack.sizeBytes),
-              ].filter(Boolean);
-
-              return (
-                <div key={pack.locale} role="listitem" className="hg-lang-item">
-                  <div className="hg-lang-row">
-                    <Button
-                      type="button"
-                      className="hg-lang-main"
-                      data-locale={pack.locale}
-                      data-locale-state="downloadable"
-                      aria-label={tr("i18n.downloadWithValue", formatLocaleOptionSummary(pack))}
-                      disabled={downloading}
-                      onClick={() => void handleDownload(pack.locale)}
-                    >
-                      <span className="hg-lang-index" aria-hidden="true">{indexLetter}</span>
-                      <span className="hg-lang-info">
-                        <span className="hg-lang-name-row">
-                          <span className="hg-lang-native">{englishName}</span>
-                          {recommended && <span className="hg-lang-badge is-rec">{tr("common.recommended")}</span>}
-                          {pack.coverage < 100 && (
-                            <span className="hg-lang-badge">{tr("i18n.percentTranslated", pack.coverage)}</span>
-                          )}
-                        </span>
-                        {subParts.length > 0 && <span className="hg-lang-sub">{subParts.join(" · ")}</span>}
-                      </span>
-                      <span className="hg-lang-status">
-                        {downloading && task ? (
-                          <span className="hg-lang-progress-text">{formatDownloadPhase(task)}</span>
-                        ) : task?.phase === "error" ? (
-                          <span className="hg-lang-pill is-retry">{tr("common.retry")}</span>
-                        ) : (
-                          <span className="hg-lang-pill">{tr("i18n.download")}</span>
-                        )}
-                      </span>
-                    </Button>
-                  </div>
-                  {downloading && task && (
-                    <div
-                      className="hg-lang-bar"
-                      role="progressbar"
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={task.percent ?? undefined}
-                    >
-                      <div
-                        className={`hg-lang-bar-fill${task.percent === null ? " is-indet" : ""}`}
-                        style={task.percent !== null ? { width: `${Math.max(4, task.percent)}%` } : undefined}
-                      />
-                    </div>
-                  )}
-                  {task?.phase === "error" && (
-                    <div className="hg-lang-item-err" role="alert">
-                      {task.error || tr("i18n.downloadFailed")}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {catalog.registry && catalog.registryStatus !== "error" && downloadable.length === 0 && (
-          <div className="hg-lang-quiet" role="status">
-            {tr("i18n.noMorePacks")}
-          </div>
-        )}
-      </div>
 
       <ConfirmDialog
         open={confirmRemove !== null}

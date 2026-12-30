@@ -151,11 +151,22 @@ export default function WebDavSettings() {
           <div className="text-[12px] text-mut">{tr("webdav.passwordNote")}</div>
         </div>
       </div>
-      <div className="ios-settings-row">
-        <Button onClick={() => void runTest()} disabled={busy !== "" || !config.url.trim()}>
+      {/* 与 About 页双按钮对齐：等宽、8px 间距；gap 用 inline 覆盖 ios-settings-row 的 12px。 */}
+      <div className="ios-settings-row" style={{ gap: 8 }}>
+        <Button
+          variant="secondary"
+          className="flex-1"
+          onClick={() => void runTest()}
+          disabled={busy !== "" || !config.url.trim()}
+        >
           {busy === "test" ? tr("webdav.testing") : tr("webdav.testConnection")}
         </Button>
-        <Button onClick={() => void runSync()} disabled={busy !== "" || state.syncing || !config.url.trim()}>
+        <Button
+          variant="primary"
+          className="flex-1"
+          onClick={() => void runSync()}
+          disabled={busy !== "" || state.syncing || !config.url.trim()}
+        >
           {busy === "sync" || state.syncing ? tr("webdav.syncing") : tr("webdav.syncNow")}
         </Button>
       </div>

@@ -16,22 +16,12 @@ import { applySourceCatalogChange, extractSourceChangedSnapshot, isSourceStateSn
 import { setActiveCoverAspectSource } from "../ui/coverFit";
 import { isStrictSecurity, setStrictSecurity as setHtmlStrictSecurity } from "../lib/securityMode";
 import {
-  applyDynamicColor,
-  setAndroidUiStyle as setAndroidUiStylePref,
-  setDynamicColorEnabled,
-  setDynamicColorSpec as setDynamicColorSpecPref,
-  setDynamicColorStyle as setDynamicColorStylePref,
-  useDynamicColorState,
-  type AndroidUiStyle,
-  type DynamicColorSpec,
-  type DynamicColorStyle,
-} from "../lib/dynamicColor";
-import {
   claimSystemThemeOwner,
   resolveSystemTheme,
   subscribeSystemTheme,
   syncNativeAppTheme,
   syncNativeSystemBarTheme,
+  syncThemeColorMeta,
 } from "../lib/systemTheme";
 import type { User } from "../api/types";
 import { clearHomePagesForSource, pruneRecentSourceIds, readAutoPip, readBackgroundPlay, readStorage, recordRecentSourceId, STORAGE_KEYS, writeAutoPip, writeBackgroundPlay } from "../storage/storage";
@@ -62,6 +52,21 @@ export type Platform = "android" | "ios" | "windows" | "macos" | "linux" | "harm
 export type Theme = "dark" | "light";
 export type ThemePreference = Theme | "system";
 export type Tab = "home" | "search" | "category" | "profile";
+export type RailBucket = "ranks" | "settings";
+export type NavBucket = Tab | RailBucket;
+export const NAV_BUCKETS: readonly NavBucket[] = ["home", "search", "category", "profile", "ranks", "settings"];
+
+function limitNavStack(bucket: NavBucket, pages: Page[]): Page[] {
+  if (pages.length <= 8) return pages;
+  // Rail destinations own a real root page; tabs render their roots outside the stack.
+  return bucket === "ranks" || bucket === "settings"
+    ? [pages[0], ...pages.slice(-7)]
+    : pages.slice(-8);
+}
+
+function createEmptyNavStacks(): Record<NavBucket, Page[]> {
+  return { home: [], search: [], category: [], profile: [], ranks: [], settings: [] };
+}
 
 /** 播放页上下文：ids 是来源列表，index 是当前条目。 */
 export type FeedContext = {
@@ -148,7 +153,10 @@ export const ACTION_TOAST_SLOT = "playback-hint";
 /** 观看记录：看到第几集、第几秒（`dur` 用来判断是否已看完） */
 export type WatchProgress = { id: number; ep: number; t: number; dur: number; at: number };
 
+export type AutoplayMode = "off" | "series" | "playlist";
+
 type Persist = GuestData & {
+  autoplayMode: AutoplayMode;
   muted: boolean;
   muteOnStartup: boolean;
   volume: number;
@@ -196,6 +204,7 @@ const DEFAULTS: Persist = {
   muted: true, muteOnStartup: true, volume: 0.7, playbackRate: DEFAULT_PLAYBACK_RATE, searchHist: [], swipeEp: true, preferHevc: true,
   balanceVolume: false, fsIdleSecs: 3, startupTab: "home", ambientGlow: false, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
+  autoplayMode: "series",
   skipIntroSecs: 0, skipOutroSecs: 0, seekSensitivitySecs: DEFAULT_SEEK_SENSITIVITY_SECS, keyboardSeekSecs: DEFAULT_KEYBOARD_SEEK_SECS, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [...DEFAULT_HIDDEN_PLAYBACK_BUTTONS], oledGuard: false,
 };
 
@@ -364,6 +373,7 @@ function loadPersistWithMeta(): LoadedPersist {
       skipOutroSecs,
       seekSensitivitySecs,
       keyboardSeekSecs,
+      autoplayMode: p.autoplayMode === "off" || p.autoplayMode === "playlist" ? p.autoplayMode : "series",
       hlsAdFilter,
       holdSlowEnabled,
       hiddenPlaybackButtons,
@@ -427,7 +437,7 @@ function applyTheme(theme: Theme) {
   root.classList.toggle("theme-light", theme === "light");
   document.documentElement.style.colorScheme = theme;
   root.dataset.theme = theme;
-  applyDynamicColor(theme);
+  syncThemeColorMeta(theme);
   syncNativeSystemBarTheme(theme);
   syncNativeAppTheme(theme);
 }
@@ -445,16 +455,13 @@ function beginThemeTransition() {
 type Store = {
   platform: Platform;
   theme: Theme; themePreference: ThemePreference; setTheme: (t: ThemePreference) => void;
-  androidUiStyle: AndroidUiStyle; androidUiStyleSupported: boolean; setAndroidUiStyle: (style: AndroidUiStyle) => void;
-  dynamicColor: boolean; dynamicColorSupported: boolean; setDynamicColor: (on: boolean) => void;
-  dynamicColorStyle: DynamicColorStyle; setDynamicColorStyle: (style: DynamicColorStyle) => void;
-  dynamicColorSpec: DynamicColorSpec; setDynamicColorSpec: (spec: DynamicColorSpec) => void;
-  tab: Tab; setTab: (t: Tab) => void;
-  stack: Page[]; push: (p: PageInput) => void; openRootPage: (p: PageInput) => void; pop: () => void;
+  tab: Tab; railBucket: RailBucket | null; activeBucket: NavBucket; setTab: (t: Tab, mode?: "root") => void;
+  stack: Page[]; navStacks: Record<NavBucket, Page[]>; push: (p: PageInput) => void; openRootPage: (p: PageInput) => void; pop: () => void;
   activateSourceAndPush: (sourceId: string, page: PageInput) => Promise<void>;
   user: User | null; setUser: (u: User | null, origin?: string) => void;
   accountScope: string; accountSync: { busy: boolean; error: string; authError: boolean; lastSynced: number; favoritesKnown: boolean };
   accountGeneration: () => number;
+  sessionReady: boolean;
   syncAccount: (options?: { manual?: boolean }) => Promise<void>;
   setCollected: (kind: "video" | "post", id: number, on: boolean, knownEpisodes?: number) => Promise<void>;
   setLiked: (kind: "video" | "post", id: number, ep: number, on: boolean) => Promise<void>;
@@ -504,6 +511,7 @@ type Store = {
   skipOutroSecs: number; setSkipOutroSecs: (secs: number) => void;
   seekSensitivitySecs: number; setSeekSensitivitySecs: (secs: number) => void;
   keyboardSeekSecs: number; setKeyboardSeekSecs: (secs: number) => void;
+  autoplayMode: AutoplayMode; setAutoplayMode: (mode: AutoplayMode) => void;
   hlsAdFilter: boolean; setHlsAdFilter: (on: boolean) => void;
   holdSlowEnabled: boolean; setHoldSlowEnabled: (on: boolean) => void;
   hiddenPlaybackButtons: PlaybackButton[]; setHiddenPlaybackButtons: (buttons: PlaybackButton[]) => void;
@@ -601,13 +609,13 @@ function readTestFaceMask(): SuperResolutionTestFaceMask {
 }
 
 export type NavigationActions = Pick<Store, "setTab" | "push" | "openRootPage" | "pop" | "activateSourceAndPush">;
-export type NavigationStackState = Pick<Store, "stack" | "push" | "openRootPage" | "pop">;
-export type NavigationState = Pick<Store, "tab" | "stack" | "setTab" | "push" | "openRootPage" | "pop">;
+export type NavigationStackState = Pick<Store, "stack" | "navStacks" | "activeBucket" | "railBucket" | "push" | "openRootPage" | "pop">;
+export type NavigationState = Pick<Store, "tab" | "railBucket" | "activeBucket" | "stack" | "navStacks" | "setTab" | "push" | "openRootPage" | "pop">;
 export type PlaybackChromeState = Pick<Store, "theater" | "setTheater" | "fs" | "setFs" | "clean" | "setClean" | "locked" | "setLocked">;
 export type PlaybackAudioState = Pick<Store, "muted" | "setMuted" | "volume" | "setVolume">;
 export type PlaybackUiState = PlaybackChromeState & PlaybackAudioState;
 export type LoginModalState = Pick<Store, "loginOpen" | "setLoginOpen">;
-export type AccountScopeState = Pick<Store, "accountScope" | "accountGeneration">;
+export type AccountScopeState = Pick<Store, "accountScope" | "accountGeneration" | "sessionReady">;
 export type AccountState = Pick<
   Store,
   | "user" | "setUser" | "setLoginOpen" | "logout"
@@ -624,10 +632,6 @@ export type AccountState = Pick<
 export type PreferencesState = Pick<
   Store,
   | "theme" | "themePreference" | "setTheme"
-  | "androidUiStyle" | "androidUiStyleSupported" | "setAndroidUiStyle"
-  | "dynamicColor" | "dynamicColorSupported" | "setDynamicColor"
-  | "dynamicColorStyle" | "setDynamicColorStyle"
-  | "dynamicColorSpec" | "setDynamicColorSpec"
   | "muteOnStartup" | "setMuteOnStartup"
   | "playbackRate" | "setPlaybackRate"
   | "swipeEp" | "setSwipeEp"
@@ -643,6 +647,7 @@ export type PreferencesState = Pick<
   | "skipOutroSecs" | "setSkipOutroSecs"
   | "seekSensitivitySecs" | "setSeekSensitivitySecs"
   | "keyboardSeekSecs" | "setKeyboardSeekSecs"
+  | "autoplayMode" | "setAutoplayMode"
   | "hlsAdFilter" | "setHlsAdFilter"
   | "holdSlowEnabled" | "setHoldSlowEnabled"
   | "hiddenPlaybackButtons" | "setHiddenPlaybackButtons"
@@ -804,11 +809,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [p, setP] = useState<Persist>(() => initialPersistRef.current!.value);
   const [themePreference, setThemePreferenceState] = useState<ThemePreference>(readThemePreference);
   const [theme, setThemeState] = useState<Theme>(() => resolveTheme(themePreference));
-  const dynamicColorState = useDynamicColorState();
   const [backgroundPlay, setBackgroundPlayState] = useState<boolean>(readBackgroundPlay);
   const [autoPip, setAutoPipState] = useState<boolean>(readAutoPip);
   const themeRef = useRef(theme);
-  const [tab, setTabRaw] = useState<Tab>(p.startupTab);
+  const [nav, setNav] = useState<{ tab: Tab; railBucket: RailBucket | null; stacks: Record<NavBucket, Page[]> }>(() => ({
+    tab: p.startupTab,
+    railBucket: null,
+    stacks: createEmptyNavStacks(),
+  }));
+  const tab = nav.tab;
+  const railBucket = nav.railBucket;
+  const activeBucket: NavBucket = railBucket ?? tab;
+  const navStacks = nav.stacks;
+  const stack = navStacks[activeBucket];
   const [srTestScale, setSrTestScale] = useState<SuperResolutionTestScale>("auto");
   const [srTestDetailGain, setSrTestDetailGain] = useState<SuperResolutionTestDetailGain>(readTestDetailGain);
   const [srTestPortraitContrast, setSrTestPortraitContrast] = useState<SuperResolutionTestPortraitContrast>(readTestPortraitContrast);
@@ -817,7 +830,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [srTestFaceMask, setSrTestFaceMask] = useState<SuperResolutionTestFaceMask>(readTestFaceMask);
   const tabRef = useRef(tab);
   tabRef.current = tab;
-  const [stack, setStack] = useState<Page[]>([]);
+  const navRef = useRef(nav);
+  navRef.current = nav;
   const persistRef = useRef<Persist>(p);
   persistRef.current = p;
   const guestOverrideRef = useRef<GuestData | null>(null);
@@ -896,6 +910,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [strictSecurityReady, setStrictSecurityReady] = useState(false);
   const [securityPending, setSecurityPending] = useState(false);
   const [sourceState, setSourceState] = useState<SourceStateSnapshot | null | "unsupported">(null);
+  const [sessionReady, setSessionReady] = useState(true);
+  const sessionReadyRef = useRef(sessionReady);
+  sessionReadyRef.current = sessionReady;
+  const bootInFlightRef = useRef(false);
   const sourceReqRef = useRef(0);
   const loadedSourceIdRef = useRef<string | null | undefined>(undefined);
   const loadedSourceRevRef = useRef<string | undefined>(undefined);
@@ -965,6 +983,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const sourceChanged = prevSourceId !== undefined && (prevSourceId !== nextSourceId || prevSourceRev !== nextSourceRev);
       const shouldBump = pendingEpochBumpRef.current || sourceChanged;
       pendingEpochBumpRef.current = false;
+      if (sourceChanged) {
+        const nextReady = !nextSource?.capabilities.account;
+        sessionReadyRef.current = nextReady;
+        setSessionReady(nextReady);
+      }
       accountRef.current.setGuestSource(nextSourceId);
       accountRef.current.setAccountEnabled(nextSource ? !!nextSource.capabilities.account : false);
       accountRef.current.setAccountFeatures(resolveAccountFeatures(nextSource));
@@ -980,6 +1003,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     } else {
       pendingEpochBumpRef.current = false;
+      sessionReadyRef.current = true;
+      setSessionReady(true);
       accountRef.current.setGuestSource(null);
       accountRef.current.setAccountEnabled(true);
       accountRef.current.setAccountFeatures(DEFAULT_ACCOUNT_FEATURES);
@@ -1142,20 +1167,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setCleanState(false);
         setLockedState(false);
         if (pendingNav.page.kind !== "feed") setTheaterState(false);
-        setStack([{ ...pendingNav.page, key: `p${++seq}` } as Page]);
+        const page = { ...pendingNav.page, key: `p${++seq}` } as Page;
+        setNav((prev) => {
+          const nextStacks = createEmptyNavStacks();
+          nextStacks[prev.tab] = [page];
+          return { tab: prev.tab, railBucket: null, stacks: nextStacks };
+        });
       } else {
-        setStack((s) => {
-          const kept = s.filter((p) => p.kind === "settings");
-          return kept.length === s.length ? s : kept;
+        setNav((prev) => {
+          let changed = false;
+          const nextStacks = { ...prev.stacks };
+          for (const bucket of NAV_BUCKETS) {
+            const cur = prev.stacks[bucket];
+            const kept = cur.filter((p) => p.kind === "settings");
+            if (kept.length !== cur.length) {
+              nextStacks[bucket] = kept;
+              changed = true;
+            }
+          }
+          const nextRailBucket = prev.railBucket && nextStacks[prev.railBucket].length === 0 ? null : prev.railBucket;
+          if (!changed && nextRailBucket === prev.railBucket) return prev;
+          return { tab: prev.tab, railBucket: nextRailBucket, stacks: nextStacks };
         });
       }
       // Run app_boot AFTER useLayoutEffect has updated guestSourceId & generation,
       // so setGuestSource cannot invalidate restoreSession when switching back to a logged-in source.
       readBootRef.current();
+    } else if (!sessionReady && !bootInFlightRef.current) {
+      if (!capabilities.account || sourceState === "unsupported") {
+        sessionReadyRef.current = true;
+        setSessionReady(true);
+      } else {
+        readBootRef.current();
+      }
     }
     prevSourceIdRef.current = nextId;
     prevSourceSigRef.current = activeSourceSig;
-  }, [sourceState, activeSource?.id, activeSourceSig]);
+  }, [sourceState, activeSource?.id, activeSourceSig, capabilities.account, sessionReady]);
 
   useEffect(() => claimSystemThemeOwner(), []);
 
@@ -1184,35 +1232,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setThemePreferenceState(next);
     setThemeState(resolved);
   }, []);
-
-  const setAndroidUiStyle = useCallback((style: AndroidUiStyle) => {
-    if (style !== dynamicColorState.uiStyle && dynamicColorState.uiStyleSupported) {
-      beginThemeTransition();
-    }
-    setAndroidUiStylePref(style);
-  }, [dynamicColorState.uiStyle, dynamicColorState.uiStyleSupported]);
-
-  const setDynamicColor = useCallback((on: boolean) => {
-    const next = Boolean(on);
-    if (next !== dynamicColorState.enabled && dynamicColorState.supported) {
-      beginThemeTransition();
-    }
-    setDynamicColorEnabled(next);
-  }, [dynamicColorState.enabled, dynamicColorState.supported]);
-
-  const setDynamicColorStyle = useCallback((style: DynamicColorStyle) => {
-    if (style !== dynamicColorState.style && dynamicColorState.supported && dynamicColorState.enabled) {
-      beginThemeTransition();
-    }
-    setDynamicColorStylePref(style);
-  }, [dynamicColorState.style, dynamicColorState.supported, dynamicColorState.enabled]);
-
-  const setDynamicColorSpec = useCallback((spec: DynamicColorSpec) => {
-    if (spec !== dynamicColorState.spec && dynamicColorState.supported && dynamicColorState.enabled) {
-      beginThemeTransition();
-    }
-    setDynamicColorSpecPref(spec);
-  }, [dynamicColorState.spec, dynamicColorState.supported, dynamicColorState.enabled]);
 
   useEffect(() => {
     if (initialWriteNeededRef.current) {
@@ -1264,10 +1283,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     const readBoot = () => {
       const current = ++request;
+      bootInFlightRef.current = true;
       const generation = accountRef.current.generation();
       const bootReq = current === 1
         ? (takePreloadedBoot<Awaited<ReturnType<typeof api.boot>>>() ?? api.boot())
         : api.boot();
+      const finishBoot = () => {
+        if (!active || current !== request) return;
+        bootInFlightRef.current = false;
+        sessionReadyRef.current = true;
+        setSessionReady(true);
+      };
       void bootReq.then(async (r) => {
         while (resolveSourceReadyRef.current) {
           await sourceReadyPromiseRef.current;
@@ -1283,7 +1309,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setStrictSecurityReady(true);
         }
         setCliRelaxed(!!r.cli_relaxed);
-      }).catch(() => { /* 离线也能用 */ });
+        finishBoot();
+      }).catch(() => {
+        /* 离线也能用 */
+        finishBoot();
+      });
     };
     readBootRef.current = readBoot;
     readBoot();
@@ -1371,18 +1401,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const setTab = useCallback((t: Tab) => {
+  const activeCanTheater = (activeBucket === "home" && stack.length === 0) || stack[stack.length - 1]?.kind === "feed";
+  useLayoutEffect(() => {
+    if (!activeCanTheater) setTheaterState(false);
+  }, [activeCanTheater]);
+
+  const setTab = useCallback((t: Tab, mode?: "root") => {
     exitNativeFs();
     setFsState(false);
     setCleanState(false);
     setLockedState(false);
-    if (t !== "home") setTheaterState(false);
-    setTabRaw(t);
-    setStack(s => s.length ? [] : s);
+    const curNav = navRef.current;
+    const currentBucket: NavBucket = curNav.railBucket ?? curNav.tab;
+    if (currentBucket !== t || t !== "home") setTheaterState(false);
+    setNav((prev) => {
+      const bucket: NavBucket = prev.railBucket ?? prev.tab;
+      if (bucket === t || mode === "root") {
+        if (bucket === t && !prev.stacks[t].length) return prev;
+        return { tab: t, railBucket: null, stacks: { ...prev.stacks, [t]: [] } };
+      }
+      return { tab: t, railBucket: null, stacks: prev.stacks };
+    });
   }, [exitNativeFs]);
   const lastProfileAutoSyncRef = useRef<{ scope: string; at: number }>({ scope: "", at: 0 });
   useEffect(() => {
-    if (tab !== "profile") return undefined;
+    if (activeBucket !== "profile") return undefined;
     // Defer auto-sync past the 210ms tab entrance animation so busy-state re-renders never collide with the slide.
     const timer = window.setTimeout(() => {
       const acc = accountRef.current;
@@ -1396,11 +1439,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       void acc.syncAccount().catch(() => {});
     }, 240);
     return () => window.clearTimeout(timer);
-  }, [tab, lineEpoch]);
+  }, [activeBucket, lineEpoch]);
   const push = useCallback((pg: PageInput) => {
     if (pg.kind === "feed" && pg.source === "season") {
       const page: FeedContext = { ...pg, source: pg.source, key: `p${++seq}` };
-      setStack(stack => stack[stack.length - 1]?.kind === "feed" ? [...stack.slice(0, -1), page] : [...stack, page]);
+      setNav((prev) => {
+        const bucket: NavBucket = prev.railBucket ?? prev.tab;
+        const cur = prev.stacks[bucket];
+        const nextStack = cur[cur.length - 1]?.kind === "feed" ? [...cur.slice(0, -1), page] : [...cur, page];
+        return { ...prev, stacks: { ...prev.stacks, [bucket]: limitNavStack(bucket, nextStack) } };
+      });
       return;
     }
     exitNativeFs();
@@ -1408,9 +1456,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCleanState(false);
     setLockedState(false);
     if (pg.kind !== "feed") setTheaterState(false);
-    setStack((s) => {
-      const next = [...s, { ...pg, key: `p${++seq}` } as Page];
-      return next.length > 8 ? next.slice(next.length - 8) : next;
+    const page = { ...pg, key: `p${++seq}` } as Page;
+    setNav((prev) => {
+      const bucket: NavBucket = prev.railBucket ?? prev.tab;
+      const next = [...prev.stacks[bucket], page];
+      const capped = limitNavStack(bucket, next);
+      return { ...prev, stacks: { ...prev.stacks, [bucket]: capped } };
     });
   }, [exitNativeFs]);
   const openRootPage = useCallback((pg: PageInput) => {
@@ -1419,17 +1470,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCleanState(false);
     setLockedState(false);
     if (pg.kind !== "feed") setTheaterState(false);
-    setStack([{ ...pg, key: `p${++seq}` } as Page]);
+    if (pg.kind === "ranks" || pg.kind === "settings") {
+      const targetBucket: RailBucket = pg.kind;
+      const forceSection = pg.kind === "settings" && Boolean(pg.section);
+      setNav((prev) => {
+        const currentBucket: NavBucket = prev.railBucket ?? prev.tab;
+        const existing = prev.stacks[targetBucket];
+        if (currentBucket === targetBucket) {
+          if (forceSection) {
+            return { ...prev, stacks: { ...prev.stacks, [targetBucket]: [{ ...pg, key: `p${++seq}` } as Page] } };
+          }
+          if (existing.length > 1) {
+            return { ...prev, stacks: { ...prev.stacks, [targetBucket]: existing.slice(0, 1) } };
+          }
+          return prev;
+        }
+        if (existing.length > 0 && !forceSection) {
+          return { ...prev, railBucket: targetBucket };
+        }
+        return {
+          ...prev,
+          railBucket: targetBucket,
+          stacks: { ...prev.stacks, [targetBucket]: [{ ...pg, key: `p${++seq}` } as Page] },
+        };
+      });
+      return;
+    }
+    const page = { ...pg, key: `p${++seq}` } as Page;
+    setNav((prev) => ({
+      tab: prev.tab,
+      railBucket: null,
+      stacks: { ...prev.stacks, [prev.tab]: [page] },
+    }));
   }, [exitNativeFs]);
   const pop = useCallback(() => {
     exitNativeFs();
     setFsState(false);
     setCleanState(false);
     setLockedState(false);
-    setStack((s) => {
-      const next = s.slice(0, -1);
-      if (!next.length && tabRef.current !== "home") setTheaterState(false);
-      return next;
+    setNav((prev) => {
+      const bucket: NavBucket = prev.railBucket ?? prev.tab;
+      const cur = prev.stacks[bucket];
+      if (prev.railBucket !== null) {
+        if (cur.length > 1) {
+          return { ...prev, stacks: { ...prev.stacks, [bucket]: cur.slice(0, -1) } };
+        }
+        return {
+          ...prev,
+          railBucket: null,
+          stacks: cur.length ? { ...prev.stacks, [bucket]: [] } : prev.stacks,
+        };
+      }
+      if (!cur.length) return prev;
+      return { ...prev, stacks: { ...prev.stacks, [bucket]: cur.slice(0, -1) } };
     });
   }, [exitNativeFs]);
   const activateSourceAndPush = useCallback(async (sourceId: string, page: PageInput) => {
@@ -1549,6 +1642,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setKeyboardSeekSecs = useCallback((secs: number) => {
     setP((s) => ({ ...s, keyboardSeekSecs: normalizeKeyboardSeekSecs(secs) }));
   }, []);
+  const setAutoplayMode = useCallback((autoplayMode: AutoplayMode) => {
+    setP((s) => s.autoplayMode === autoplayMode ? s : { ...s, autoplayMode });
+  }, []);
   const setHlsAdFilter = useCallback((on: boolean) => {
     setP((s) => ({ ...s, hlsAdFilter: on }));
     // Rust 侧不持久化该开关，默认关闭；把手势之外的每次变更都同步到媒体层。
@@ -1588,12 +1684,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }), [setTab, push, openRootPage, pop, activateSourceAndPush]);
 
   const navigationStackValue = useMemo<NavigationStackState>(() => ({
-    stack, push, openRootPage, pop,
-  }), [stack, push, openRootPage, pop]);
+    stack, navStacks, activeBucket, railBucket, push, openRootPage, pop,
+  }), [stack, navStacks, activeBucket, railBucket, push, openRootPage, pop]);
 
   const navigationValue = useMemo<NavigationState>(() => ({
-    tab, setTab, stack, push, openRootPage, pop,
-  }), [tab, setTab, stack, push, openRootPage, pop]);
+    tab, railBucket, activeBucket, setTab, stack, navStacks, push, openRootPage, pop,
+  }), [tab, railBucket, activeBucket, setTab, stack, navStacks, push, openRootPage, pop]);
 
   const playbackChromeValue = useMemo<PlaybackChromeState>(() => ({
     theater, setTheater, fs, setFs, clean, setClean, locked, setLocked,
@@ -1607,9 +1703,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     loginOpen, setLoginOpen,
   }), [loginOpen, setLoginOpen]);
 
+  const effectiveSessionReady = sessionReady || !capabilities.account;
   const accountScopeValue = useMemo<AccountScopeState>(() => ({
-    accountScope: account.accountScope, accountGeneration: account.generation,
-  }), [account.accountScope, account.generation]);
+    accountScope: account.accountScope, accountGeneration: account.generation, sessionReady: effectiveSessionReady,
+  }), [account.accountScope, account.generation, effectiveSessionReady]);
 
   const accountValue = useMemo<AccountState>(() => ({
     user, setUser, setLoginOpen, logout,
@@ -1628,16 +1725,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const preferencesValue = useMemo<PreferencesState>(() => ({
     theme, themePreference, setTheme,
-    androidUiStyle: dynamicColorState.uiStyle,
-    androidUiStyleSupported: dynamicColorState.uiStyleSupported,
-    setAndroidUiStyle,
-    dynamicColor: dynamicColorState.enabled,
-    dynamicColorSupported: dynamicColorState.supported,
-    setDynamicColor,
-    dynamicColorStyle: dynamicColorState.style,
-    setDynamicColorStyle,
-    dynamicColorSpec: dynamicColorState.spec,
-    setDynamicColorSpec,
     muteOnStartup: p.muteOnStartup, setMuteOnStartup,
     playbackRate: p.playbackRate, setPlaybackRate,
     swipeEp: p.swipeEp, setSwipeEp,
@@ -1653,6 +1740,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     skipOutroSecs: p.skipOutroSecs, setSkipOutroSecs,
     seekSensitivitySecs: p.seekSensitivitySecs, setSeekSensitivitySecs,
     keyboardSeekSecs: p.keyboardSeekSecs, setKeyboardSeekSecs,
+    autoplayMode: p.autoplayMode, setAutoplayMode,
     hlsAdFilter: p.hlsAdFilter, setHlsAdFilter,
     holdSlowEnabled: p.holdSlowEnabled, setHoldSlowEnabled,
     hiddenPlaybackButtons: p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
@@ -1668,10 +1756,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity,
   }), [
     theme, themePreference, setTheme,
-    dynamicColorState.uiStyle, dynamicColorState.uiStyleSupported, setAndroidUiStyle,
-    dynamicColorState.enabled, dynamicColorState.supported, setDynamicColor,
-    dynamicColorState.style, setDynamicColorStyle,
-    dynamicColorState.spec, setDynamicColorSpec,
     p.muteOnStartup, setMuteOnStartup,
     p.playbackRate, setPlaybackRate,
     p.swipeEp, setSwipeEp,
@@ -1687,6 +1771,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     p.skipOutroSecs, setSkipOutroSecs,
     p.seekSensitivitySecs, setSeekSensitivitySecs,
     p.keyboardSeekSecs, setKeyboardSeekSecs,
+    p.autoplayMode, setAutoplayMode,
     p.hlsAdFilter, setHlsAdFilter,
     p.holdSlowEnabled, setHoldSlowEnabled,
     p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
@@ -1708,13 +1793,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ...navigationValue,
     activateSourceAndPush,
     ...accountValue,
+    sessionReady: effectiveSessionReady,
     ...loginModalValue,
     ...playbackChromeValue,
     ...playbackAudioValue,
     ...sourceStateValue,
     get history() { return getHistorySnapshot(); },
     get toasts() { return toastList; }, toast,
-  }), [preferencesValue, searchHistoryValue, navigationValue, activateSourceAndPush, accountValue, loginModalValue, playbackChromeValue, playbackAudioValue, sourceStateValue, toast]);
+  }), [preferencesValue, searchHistoryValue, navigationValue, activateSourceAndPush, accountValue, effectiveSessionReady, loginModalValue, playbackChromeValue, playbackAudioValue, sourceStateValue, toast]);
 
   return (
     <SourceStateCtx.Provider value={sourceStateValue}>

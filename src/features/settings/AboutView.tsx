@@ -8,7 +8,7 @@ import { registerOverlayBack } from "../../shared/lib/back";
 import { copyText } from "../../shared/lib/clipboard";
 import { useToast } from "../../shared/model/store";
 import { useEdgeSwipeBack } from "../../shared/ui/hooks/useEdgeSwipeBack";
-import { IBack, IChevR, IInfo, ILink, ILockF, IRefresh, ISendF, Logo } from "../../shared/ui/icons";
+import { IBack, IChevR, IInfo, ILink, ILockF, IRefresh, Logo } from "../../shared/ui/icons";
 import { Button } from "../../shared/ui/ios/controls";
 import { useDialogFocusTrap } from "../../shared/ui/ios/dialogFocus";
 import { Loader } from "../../shared/ui/ios/effects";
@@ -18,7 +18,6 @@ import "./about-view.css";
 
 const REPO_URL = "https://github.com/zxsos/HGhubX";
 const ISSUES_URL = "https://github.com/zxsos/HGhubX/issues";
-const TG_URL = "https://t.me/HGhubX";
 
 function platformName(): string {
   if (platform === "android") return "Android";
@@ -299,21 +298,6 @@ export default function AboutView({
           <span className="hg-about-tile-copy">
             <span className="hg-about-tile-label">{tr("update.repository")}</span>
             <span className="hg-about-tile-sub">zxsos/HGhubX</span>
-          </span>
-        </Button>
-
-        <Button
-          className="hg-about-quick-tile"
-          aria-label={tr("shared.joinTheTelegramFeedbackGroup")}
-          onClick={() => void openExternal(TG_URL, tr("common.linkCopied"))}
-        >
-          <span className="hg-about-tile-top">
-            <span className="hg-about-tile-icon"><ISendF size={16} /></span>
-            <span className="hg-about-tile-ext"><ExternalGlyph /></span>
-          </span>
-          <span className="hg-about-tile-copy">
-            <span className="hg-about-tile-label">{tr("update.telegramGroup")}</span>
-            <span className="hg-about-tile-sub">t.me/HGhubX</span>
           </span>
         </Button>
       </div>

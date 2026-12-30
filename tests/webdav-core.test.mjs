@@ -119,9 +119,14 @@ run("backupFileUrl joins under HghubX and encodes", () => {
 });
 
 run("synced setting keys exclude caches and credentials", () => {
-  for (const banned of ["hghubx_tags_cache_v1", "hghubx_source_checks_v1", "hghubx_dynamic_color_cache_v1", "hghubx_credential_v1"]) {
+  for (const banned of ["hghubx_tags_cache_v1", "hghubx_source_checks_v1", "hghubx_dynamic_color_cache_v1", "hghubx_credential_v1",
+    // Removed upstream (dynamic color / Android UI style): no longer synced.
+    "hghubx_android_ui_style_v1", "hghubx_dynamic_color_v1",
+    "hghubx_dynamic_color_style_v1", "hghubx_dynamic_color_spec_v1"]) {
     assert.equal(SYNCED_SETTING_KEYS.includes(banned), false, banned);
   }
+  // Playback engine choice syncs with the rest of the settings profile.
+  assert.equal(SYNCED_SETTING_KEYS.includes("hghubx_direct_player_v1"), true);
 });
 
 run("peerBucketsFromBundle combines history and favorites per source", () => {

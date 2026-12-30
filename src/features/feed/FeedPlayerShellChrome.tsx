@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, type CSSProperties, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useState, type CSSProperties, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { Button, SegmentedControl } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { useSeasons } from "../../shared/model/useSeasons";
@@ -33,6 +33,7 @@ import { useSubtitleSession } from "../subtitle/useSubtitleSession";
 import type { DanmakuController } from "../danmaku/useDanmakuSession";
 import type { FeedMeta } from "./useFeedActions";
 import type { FeedPanel } from "./useFeedViewport";
+import { TrackMenu } from "../playback/TrackMenu";
 import { PlaybackSettingsPanel } from "./PlaybackSettingsPanel";
 import { PanelSwipeArea } from "./PanelSwipeArea";
 import { DuoSeatedDeck, type SeatedTab } from "./DuoSeatedDeck";
@@ -159,7 +160,7 @@ type Props = {
   danmaku?: DanmakuController;
 };
 
-export function FeedPlayerShellChrome({
+export const FeedPlayerShellChrome = memo(function FeedPlayerShellChrome({
   videoRef, barRef, playbackClock,
   isDesktop, active, fs, idle, rotated, vpLandscape, theater, setTheater, fullscreen, controlsLocked,
   paused, duration, rate, setRate, effRate, gestureCue, lockedRate, onUnlockSpeed,
@@ -391,6 +392,7 @@ export function FeedPlayerShellChrome({
             setPreferHevc(next);
             toast(next ? tr("feed.switchedToHdHevc") : tr("feed.switchedBackToStandardQuality"), "ok", "playback-hint");
           } : undefined}
+          tracks={<TrackMenu key={playKey} video={videoRef} />}
           onReplay={() => {
             videoRef.current?.seek(0, "desktop_replay");
             playbackClock.publish(0);
@@ -498,8 +500,8 @@ export function FeedPlayerShellChrome({
               }}>
               <PlaybackProgress clock={playbackClock} duration={duration} preview={legacyPct} previewStore={scrubPreview} active={active && fs && (!idle || scrubbing)} className="h-full rounded-full"
                 style={{
-                  background: "var(--dyn-video-accent, #fff)",
-                  boxShadow: scrubbing ? "0 0 12px var(--dyn-video-accent-glow, rgba(255,255,255,.55))" : "none",
+                  background: "#fff",
+                  boxShadow: scrubbing ? "0 0 12px rgba(255,255,255,.55)" : "none",
                   transition: scrubbing ? "none" : "background-color .16s ease",
                 }} />
             </div>
@@ -508,9 +510,9 @@ export function FeedPlayerShellChrome({
               style={{
                 width: 15,
                 height: 15,
-                background: "var(--dyn-video-accent, #fff)",
+                background: "#fff",
                 transform: scrubbing ? "translate(-50%, -50%) scale(1)" : "translate(-50%, -50%) scale(0.6)",
-                boxShadow: scrubbing ? "0 0 0 4px var(--dyn-video-accent-ring, rgba(255,255,255,.26)), 0 2px 8px rgba(0,0,0,.6)" : "0 0 8px rgba(0,0,0,.55)",
+                boxShadow: scrubbing ? "0 0 0 4px rgba(255,255,255,.26), 0 2px 8px rgba(0,0,0,.6)" : "0 0 8px rgba(0,0,0,.55)",
                 transition: "transform .14s ease, background-color .16s ease",
               }} />
             {scrubbing && <ScrubTimePill previewStore={scrubPreview} fallbackPct={legacyPct} duration={duration} />}
@@ -717,7 +719,6 @@ export function FeedPlayerShellChrome({
             />
           )}
 
-
           {/* 评论：移动端底部弹层（横屏全屏或中大屏切右侧抽屉） */}
           <Sheet open={!duoSideDockCapable && !duoSeatedActive && active && panel === "comments" && capabilities.detail.comments} z={`feed-panel-overlay${useSideDrawer ? " is-landscape-drawer" : ""}`} onClose={() => setPanel(null)}>
             <div className="feed-comments-sheet">
@@ -778,7 +779,7 @@ export function FeedPlayerShellChrome({
       )}
 
       <Sheet open={active && panel === "more"} label={tr("feed.playbackSettings")} z={`playback-settings-overlay feed-panel-overlay${useSideDrawer ? " is-landscape-drawer" : ""}`} onClose={() => setPanel(null)}>
-        <PlaybackSettingsPanel
+        <PlaybackSettingsPanel showAutoplay={kind === "video" && !playbackDisabled} tracks={<TrackMenu key={playKey} video={videoRef} row />}
           rate={effRate} onRate={(value) => { onUnlockSpeed(); setRate(value); videoRef.current?.rate(value); }}
           preferHevc={preferHevc} onPreferHevc={setPreferHevc}
           qualityOptions={qualityOptions} activeQualityId={activeQuality?.id ?? null} onSelectQuality={onSelectQuality}
@@ -871,9 +872,9 @@ export function FeedPlayerShellChrome({
       )}
     </>
   );
-}
+});
 
-export function FeedMobileTopTools({
+export const FeedMobileTopTools = memo(function FeedMobileTopTools({
   isDesktop, controlsLocked, active, fs, idle, rotated, vpLandscape = false, clean, inline = false,
   currentQuality, onToggleQuality, qualityPlan, qualityOptions: rawQualityOptions, activeQuality: rawActiveQuality = null,
   qualityMode: rawQualityMode, qualityPillLabel: rawQualityPillLabel,
@@ -1022,4 +1023,4 @@ export function FeedMobileTopTools({
       )}
     </div>
   );
-}
+});
