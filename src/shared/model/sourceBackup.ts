@@ -1,5 +1,6 @@
 import { tr } from "../i18n";
 import {
+  groupIdsOf,
   saveSourceGroup,
   SOURCE_ALIAS_LIMIT,
   SOURCE_GROUP_NAME_LIMIT,
@@ -50,12 +51,15 @@ export function buildSourceBackupMeta(
   const entries: Record<string, SourceOrganizationEntry> = {};
   for (const [id, entry] of organization.entries) {
     if (!installed.has(id)) continue;
+    const ids = groupIdsOf(entry);
     entries[id] = {
       pinned: entry.pinned,
       archived: entry.archived,
       alias: entry.alias,
       note: entry.note,
-      groupId: entry.groupId,
+      groupId: ids[0] ?? null,
+      // 与 sourceOrganization 落盘一致：多分组才写 groupIds，单分组由 groupId 承载。
+      ...(ids.length > 1 ? { groupIds: [...ids] } : {}),
     };
   }
   return {
@@ -88,26 +92,36 @@ export function parseSourceBackup(raw: string): ParsedSourceBackup | null {
   if (typeof meta.exportedAt !== "number" || !Number.isFinite(meta.exportedAt)) invalid();
 
   const groups: SourceGroup[] = [];
-  const groupIds = new Set<string>();
+  const knownGroupIds = new Set<string>();
   const groupNames = new Set<string>();
   for (const group of meta.groups as unknown[]) {
     if (!isRecord(group) || typeof group.id !== "string" || !/^group-[0-9a-f]{16}$/.test(group.id)
-      || groupIds.has(group.id) || typeof group.name !== "string" || !group.name.trim()
+      || knownGroupIds.has(group.id) || typeof group.name !== "string" || !group.name.trim()
       || group.name.length > SOURCE_GROUP_NAME_LIMIT || groupNames.has(groupKey(group.name))) {
       invalid();
     }
-    groupIds.add(group.id);
+    knownGroupIds.add(group.id);
     groupNames.add(groupKey(group.name));
     groups.push({ id: group.id, name: group.name });
   }
 
   const entries: Record<string, SourceOrganizationEntry> = {};
   for (const [id, entry] of Object.entries(meta.entries)) {
+    // groupIds 缺失为旧备份（单分组由 groupId 承载）；出现时须与
+    // sourceOrganization 的 validMembership 同规：首项即 groupId、
+    // 全部为已知分组且不重复。
+    const membership = isRecord(entry) ? entry.groupIds : undefined;
+    const validMembership = membership === undefined || (Array.isArray(membership)
+      && membership.length <= knownGroupIds.size
+      && (membership[0] ?? null) === (isRecord(entry) ? entry.groupId : undefined)
+      && membership.every((groupId) => typeof groupId === "string" && knownGroupIds.has(groupId))
+      && new Set(membership).size === membership.length);
     if (!id || !isRecord(entry) || typeof entry.pinned !== "boolean"
       || !(entry.archived === undefined || typeof entry.archived === "boolean")
       || typeof entry.alias !== "string" || entry.alias.length > SOURCE_ALIAS_LIMIT
       || typeof entry.note !== "string" || entry.note.length > SOURCE_NOTE_LIMIT
-      || !(entry.groupId === null || (typeof entry.groupId === "string" && groupIds.has(entry.groupId)))) {
+      || !(entry.groupId === null || (typeof entry.groupId === "string" && knownGroupIds.has(entry.groupId)))
+      || !validMembership) {
       invalid();
     }
     entries[id] = {
@@ -116,6 +130,9 @@ export function parseSourceBackup(raw: string): ParsedSourceBackup | null {
       alias: entry.alias,
       note: entry.note,
       groupId: entry.groupId as string | null,
+      ...(Array.isArray(membership) && membership.length > 1
+        ? { groupIds: [...membership] as string[] }
+        : {}),
     };
   }
 
@@ -174,7 +191,12 @@ export function mergeSourceBackupOrganization(
       archived: entry.archived,
       alias: entry.alias,
       note: entry.note,
-      groupId: entry.groupId ? (mappedGroupIds.get(entry.groupId) ?? null) : null,
+      // 显式 groupIds（含空数组）全量替换成员关系；旧备份经 groupIdsOf
+      // 退化为 [groupId] / []，同样覆盖现有多分组，不留残余归属。
+      groupIds: groupIdsOf(entry).flatMap((groupId) => {
+        const mapped = mappedGroupIds.get(groupId);
+        return mapped ? [mapped] : [];
+      }),
     });
   }
   return next;

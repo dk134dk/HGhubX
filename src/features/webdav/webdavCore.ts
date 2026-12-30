@@ -61,8 +61,8 @@ export type WebDavBundle = {
 
 /**
  * Settings keys included in sync (values are raw localStorage strings).
- * Excluded on purpose: caches (tagsCache, sourceChecks,
- * dynamicColorCache), source library/organization (synced via the
+ * Excluded on purpose: caches (tagsCache, sourceChecks),
+ * source library/organization (synced via the
  * sources/history/favorites sections), favorite details/order (favorites
  * section), update-dismissed and other device-local markers, and the
  * WebDAV config itself.
@@ -79,13 +79,10 @@ export const SYNCED_SETTING_KEYS = [
   "hghubx_home_pages_v1",
   "hghubx_recent_sources_v1",
   "hghubx_lan_bg_sync_v1",
-  "hghubx_android_ui_style_v1",
-  "hghubx_dynamic_color_v1",
-  "hghubx_dynamic_color_style_v1",
-  "hghubx_dynamic_color_spec_v1",
   "hghubx_bg_play_v1",
   "hghubx_auto_pip_v1",
   "hghubx_mini_pip_v1",
+  "hghubx_direct_player_v1",
   "hghubx_source_cover_aspect_v1",
   "hghubx_portrait_dock",
   "hghubx_danmaku_config_v1",
