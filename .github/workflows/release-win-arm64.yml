@@ -102,6 +102,9 @@ jobs:
         timeout-minutes: 8
         with:
           workspaces: src-tauri -> target
+      - name: 准备内置 LGPL libmpv
+        shell: bash
+        run: node scripts/stage-desktop-libmpv.mjs windows
       - name: 构建（仅便携版，不打安装包）
         run: pnpm tauri build --no-bundle
       - name: 收集便携包
@@ -113,9 +116,19 @@ jobs:
           if (-not (Test-Path $bin)) {
             $bin = (Get-ChildItem "src-tauri/target/release" -Filter *.exe | Select-Object -First 1).FullName
           }
-          Copy-Item $bin "artifacts/HGhubX.exe"
-          Compress-Archive -Path "artifacts/HGhubX.exe" -DestinationPath "artifacts/HGhubX_${v}_x64_portable.zip" -Force
-          Remove-Item "artifacts/HGhubX.exe"
+          $portable = "artifacts/portable-staging"
+          if (Test-Path $portable) { Remove-Item -Recurse -Force $portable }
+          New-Item -ItemType Directory -Force "$portable/lib" | Out-Null
+          Copy-Item $bin "$portable/HGhubX.exe"
+          Copy-Item "src-tauri/target/bundled-libmpv/windows/libmpv-2.dll" "$portable/lib/libmpv-2.dll"
+          Copy-Item "src-tauri/target/bundled-libmpv/windows/LIBMPV-LGPL-NOTICE.txt" "$portable/lib/LIBMPV-LGPL-NOTICE.txt"
+          Compress-Archive -Path "$portable/*" -DestinationPath "artifacts/HGhubX_${v}_x64_portable.zip" -Force
+          Remove-Item -Recurse -Force $portable
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead("artifacts/HGhubX_${v}_x64_portable.zip")
+          $hasMpv = $zip.Entries.FullName -contains "lib/libmpv-2.dll"
+          $zip.Dispose()
+          if (-not $hasMpv) { throw "Portable zip missing lib/libmpv-2.dll" }
           Get-ChildItem artifacts | Select-Object Name, Length
       - uses: actions/upload-artifact@v7
         with:
