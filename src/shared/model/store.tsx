@@ -39,8 +39,10 @@ import {
   type SourceLibrarySnapshot,
 } from "./accountData";
 import type { LanSourceLibraryBucket } from "../lan/types";
-import { normalizeHiddenPlaybackButtons, type PlaybackButton } from "./playbackControls";
+import { DEFAULT_HIDDEN_PLAYBACK_BUTTONS, normalizeHiddenPlaybackButtons, type PlaybackButton } from "./playbackControls";
 import { DEFAULT_PLAYBACK_RATE, normalizePlaybackRate } from "../lib/playbackRates";
+import { DEFAULT_SEEK_SENSITIVITY_SECS, normalizeSeekSensitivitySecs } from "./seekSensitivity";
+import { DEFAULT_KEYBOARD_SEEK_SECS, normalizeKeyboardSeekSecs } from "./keyboardSeek";
 import { runSilentSourceUpdate } from "./sourceAutoUpdate";
 import { tr } from "../i18n";
 
@@ -182,6 +184,10 @@ type Persist = GuestData & {
   skipIntroSecs: number;
   /** Seconds before episode end to auto-advance to next episode (0 = off, max 600). */
   skipOutroSecs: number;
+  /** 「快进/回退灵敏度」基准秒数：移动端快速横滑固定跳该秒数，按住展开以它为基准。 */
+  seekSensitivitySecs: number;
+  /** 桌面端方向键快进/回退步长秒数（1–120，默认 5）。 */
+  keyboardSeekSecs: number;
   /** Filter short ad blocks inserted into VOD HLS playlists (off by default). */
   hlsAdFilter: boolean;
   /** Mobile long-press left-half slow motion (0.5x); default false = whole-screen fast hold. */
@@ -199,7 +205,7 @@ const DEFAULTS: Persist = {
   balanceVolume: false, fsIdleSecs: 3, startupTab: "home", ambientGlow: false, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
   autoplayMode: "series",
-  skipIntroSecs: 0, skipOutroSecs: 0, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [], oledGuard: false,
+  skipIntroSecs: 0, skipOutroSecs: 0, seekSensitivitySecs: DEFAULT_SEEK_SENSITIVITY_SECS, keyboardSeekSecs: DEFAULT_KEYBOARD_SEEK_SECS, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [...DEFAULT_HIDDEN_PLAYBACK_BUTTONS], oledGuard: false,
 };
 
 function clampSkipSecs(raw: unknown): number {
@@ -292,6 +298,7 @@ function loadPersistWithMeta(): LoadedPersist {
       if (swipeMigration !== "1") {
         try { localStorage.setItem(STORAGE_KEYS.swipeEp, "1"); } catch { /* ignore */ }
       }
+      try { localStorage.setItem(STORAGE_KEYS.hiddenButtonsDefault, "1"); } catch { /* ignore */ }
       return { value: DEFAULTS, needsInitialWrite: false, initialRaw: null };
     }
     const saved = JSON.parse(raw) as Partial<Persist> | null;
@@ -318,9 +325,21 @@ function loadPersistWithMeta(): LoadedPersist {
     const enhanceStrength = normalizeEnhanceStrength(p.enhanceStrength) ?? "standard";
     const skipIntroSecs = clampSkipSecs(p.skipIntroSecs);
     const skipOutroSecs = clampSkipSecs(p.skipOutroSecs);
+    const seekSensitivitySecs = normalizeSeekSensitivitySecs(p.seekSensitivitySecs);
+    const keyboardSeekSecs = normalizeKeyboardSeekSecs(p.keyboardSeekSecs);
     const hlsAdFilter = p.hlsAdFilter === true;
     const holdSlowEnabled = p.holdSlowEnabled === true;
-    const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);
+    let hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);
+    /* 一次性迁移：低频按钮默认收进「···」。存档为空（旧默认值）时套用新默认，
+       之后用户自己改的显隐不再被覆盖。 */
+    try {
+      if (readStorage(STORAGE_KEYS.hiddenButtonsDefault) !== "1") {
+        if (hiddenPlaybackButtons.length === 0) {
+          hiddenPlaybackButtons = [...DEFAULT_HIDDEN_PLAYBACK_BUTTONS];
+        }
+        localStorage.setItem(STORAGE_KEYS.hiddenButtonsDefault, "1");
+      }
+    } catch { /* ignore */ }
     const oledGuard = p.oledGuard === true;
     const playbackRate = normalizePlaybackRate(p.playbackRate, DEFAULT_PLAYBACK_RATE);
     const idleControlsTransparency = normalizeIdleControlsTransparency(p.idleControlsTransparency);
@@ -352,6 +371,8 @@ function loadPersistWithMeta(): LoadedPersist {
       enhanceStrength,
       skipIntroSecs,
       skipOutroSecs,
+      seekSensitivitySecs,
+      keyboardSeekSecs,
       autoplayMode: p.autoplayMode === "off" || p.autoplayMode === "playlist" ? p.autoplayMode : "series",
       hlsAdFilter,
       holdSlowEnabled,
@@ -488,6 +509,8 @@ type Store = {
   enhanceStrength: EnhanceStrength; setEnhanceStrength: (strength: EnhanceStrength) => void;
   skipIntroSecs: number; setSkipIntroSecs: (secs: number) => void;
   skipOutroSecs: number; setSkipOutroSecs: (secs: number) => void;
+  seekSensitivitySecs: number; setSeekSensitivitySecs: (secs: number) => void;
+  keyboardSeekSecs: number; setKeyboardSeekSecs: (secs: number) => void;
   autoplayMode: AutoplayMode; setAutoplayMode: (mode: AutoplayMode) => void;
   hlsAdFilter: boolean; setHlsAdFilter: (on: boolean) => void;
   holdSlowEnabled: boolean; setHoldSlowEnabled: (on: boolean) => void;
@@ -622,6 +645,8 @@ export type PreferencesState = Pick<
   | "enhanceStrength" | "setEnhanceStrength"
   | "skipIntroSecs" | "setSkipIntroSecs"
   | "skipOutroSecs" | "setSkipOutroSecs"
+  | "seekSensitivitySecs" | "setSeekSensitivitySecs"
+  | "keyboardSeekSecs" | "setKeyboardSeekSecs"
   | "autoplayMode" | "setAutoplayMode"
   | "hlsAdFilter" | "setHlsAdFilter"
   | "holdSlowEnabled" | "setHoldSlowEnabled"
@@ -1611,6 +1636,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setSkipOutroSecs = useCallback((secs: number) => {
     setP((s) => ({ ...s, skipOutroSecs: clampSkipSecs(secs) }));
   }, []);
+  const setSeekSensitivitySecs = useCallback((secs: number) => {
+    setP((s) => ({ ...s, seekSensitivitySecs: normalizeSeekSensitivitySecs(secs) }));
+  }, []);
+  const setKeyboardSeekSecs = useCallback((secs: number) => {
+    setP((s) => ({ ...s, keyboardSeekSecs: normalizeKeyboardSeekSecs(secs) }));
+  }, []);
   const setAutoplayMode = useCallback((autoplayMode: AutoplayMode) => {
     setP((s) => s.autoplayMode === autoplayMode ? s : { ...s, autoplayMode });
   }, []);
@@ -1707,6 +1738,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     enhanceStrength: p.enhanceStrength, setEnhanceStrength,
     skipIntroSecs: p.skipIntroSecs, setSkipIntroSecs,
     skipOutroSecs: p.skipOutroSecs, setSkipOutroSecs,
+    seekSensitivitySecs: p.seekSensitivitySecs, setSeekSensitivitySecs,
+    keyboardSeekSecs: p.keyboardSeekSecs, setKeyboardSeekSecs,
     autoplayMode: p.autoplayMode, setAutoplayMode,
     hlsAdFilter: p.hlsAdFilter, setHlsAdFilter,
     holdSlowEnabled: p.holdSlowEnabled, setHoldSlowEnabled,
@@ -1736,6 +1769,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     p.enhanceStrength, setEnhanceStrength,
     p.skipIntroSecs, setSkipIntroSecs,
     p.skipOutroSecs, setSkipOutroSecs,
+    p.seekSensitivitySecs, setSeekSensitivitySecs,
+    p.keyboardSeekSecs, setKeyboardSeekSecs,
     p.autoplayMode, setAutoplayMode,
     p.hlsAdFilter, setHlsAdFilter,
     p.holdSlowEnabled, setHoldSlowEnabled,

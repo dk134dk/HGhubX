@@ -55,6 +55,8 @@ mod playback_log;
 mod proxy;
 mod session;
 mod source;
+mod subtitle;
+mod webdav;
 mod updater;
 #[cfg(target_os = "windows")]
 mod windows_window;
@@ -1089,6 +1091,9 @@ pub fn run() {
             api::update::download_tv_update,
             api::update::cancel_tv_update,
             updater::download_android_update,
+            updater::fork::check_dual_updates,
+            updater::fork::download_fork_android_update,
+            updater::fork::cancel_fork_android_update,
             updater::cancel_android_update,
             updater::desktop_update_capability,
             updater::reserve_desktop_update,
@@ -1157,6 +1162,11 @@ pub fn run() {
             danmaku::danmaku_fetch_comments,
             danmaku::danmaku_fetch_url,
             danmaku::danmaku_source_fetch,
+            subtitle::subtitle_fetch,
+            webdav::webdav_test,
+            webdav::webdav_get,
+            webdav::webdav_put,
+            webdav::webdav_mkcol,
             api::interact::api_like,
             api::interact::api_collect,
             api::interact::api_follow,
@@ -1175,6 +1185,7 @@ pub fn run() {
             source::commands::source_remove_many,
             source::commands::source_set_allow_untrusted,
             source::commands::source_create_share_link,
+            source::commands::source_export_backup,
             source::commands::source_check_update,
             source::commands::source_test,
             source::commands::source_cookie_status,

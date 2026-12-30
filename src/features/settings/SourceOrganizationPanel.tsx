@@ -4,7 +4,7 @@ import { tr } from "../../shared/i18n";
 import { Button, Input, SegmentedControl, Surface, TextArea } from "../../shared/ui/ios/controls";
 import { SourceGroupPicker, EMPTY_GROUP_SELECTION, applyGroupSelection, type GroupSelection, type GroupMode } from "./SourceGroupPicker";
 import {
-  deleteSourceGroup, groupIdsOf, normalizeSourceAlias, organizationEntry, saveSourceGroup,
+  deleteSourceGroup, groupIdsOf, moveSourceGroup, normalizeSourceAlias, organizationEntry, saveSourceGroup,
   SOURCE_ALIAS_LIMIT, SOURCE_GROUP_NAME_LIMIT, SOURCE_NOTE_LIMIT,
   updateOrganizationEntry, type SourceOrganization, type SourceOrganizationUpdate,
 } from "./sourceOrganization";
@@ -129,10 +129,14 @@ export function SourceGroupsPanel({ organization, commit }: { organization: Sour
       ) : (
         <>
           <Button variant="secondary" className={BUTTON} onClick={() => { setEdit({ id: null, name: "" }); setError(""); }}>{tr("settings.newGroup")}</Button>
-          {organization.groups.map(group => (
+          {organization.groups.map((group, index) => (
             <Surface key={group.id} className="rounded-(--r-md) bg-s2 flex items-center flex-wrap gap-2 p-2.5">
               <span className="flex-1 min-w-0 break-words px-1 text-[14px] text-on">{group.name}</span>
               <div className="flex gap-1.5">
+                <Button variant="secondary" className={BUTTON} aria-label={tr("danmaku.moveUp")} disabled={index === 0}
+                  onClick={() => { const result = commit(state => moveSourceGroup(state, group.id, -1)); setError(result); }}>{tr("danmaku.moveUp")}</Button>
+                <Button variant="secondary" className={BUTTON} aria-label={tr("danmaku.moveDown")} disabled={index === organization.groups.length - 1}
+                  onClick={() => { const result = commit(state => moveSourceGroup(state, group.id, 1)); setError(result); }}>{tr("danmaku.moveDown")}</Button>
                 <Button variant="secondary" className={BUTTON} aria-label={tr("settings.renameGroup", group.name)}
                   onClick={() => { setEdit(group); setError(""); }}>{tr("settings.rename")}</Button>
                 <Button variant="secondary" className={BUTTON} aria-label={tr("settings.deleteGroup", group.name)}

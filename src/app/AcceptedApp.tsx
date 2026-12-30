@@ -8,14 +8,14 @@ import { usePendingDeepLink } from "../shared/lib/deepLink";
 import { installAndroidBrowserFetchBridge } from "../shared/lib/sourceBrowserFetch";
 import { usePendingSourceFile, type PendingSourceFile } from "../shared/lib/sourceFileImport";
 import { AppProvider, usePreferences, useSourceState } from "../shared/model/store";
-import { checkAppUpdateInBackground, useAppUpdateDialog } from "../shared/model/appUpdater";
-import { watchUpdateChecks } from "../shared/lib/updateSchedule";
+import { useAppUpdateDialog } from "../shared/model/appUpdater";
 import { tr, useLocale } from "../shared/i18n";
 import { syncNativeVerifyTitle } from "../shared/lib/systemTheme";
 import SleepTimerHost from "../shared/ui/SleepTimerHost";
 import { ToastHost } from "../shared/ui/ui";
 import ErrorBoundary from "../shared/ui/ErrorBoundary";
 import { initAutoLine, setAutoLineSupported } from "../shared/network/autoLine";
+import { initWebDavAutoSync } from "../features/webdav/webdavSync";
 import { probeNativeCapabilities } from "../features/playback/native/engine";
 
 const DesktopWindowBar = lazy(() => import("./shell/DesktopWindowBar").then((module) => ({ default: module.DesktopWindowBar })));
@@ -238,9 +238,9 @@ function SourceGate() {
   const [pendingDeepLink, clearPendingDeepLink] = usePendingDeepLink();
   const [pendingSourceFile, clearPendingSourceFile] = usePendingSourceFile();
 
-  useEffect(() => watchUpdateChecks(checkAppUpdateInBackground), []);
 
   useEffect(() => installAndroidBrowserFetchBridge(), []);
+  useEffect(() => { initWebDavAutoSync(); }, []);
 
   useEffect(() => { void probeNativeCapabilities(); }, []);
 

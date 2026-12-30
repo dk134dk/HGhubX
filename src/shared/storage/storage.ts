@@ -30,6 +30,9 @@ export const STORAGE_KEYS = {
   portraitDock: "hghubx_portrait_dock",
   danmakuConfig: "hghubx_danmaku_config_v1",
   danmakuBindings: "hghubx_danmaku_bindings_v1",
+  subtitleStyle: "hghubx_subtitle_style_v1",
+  subtitleMemory: "hghubx_subtitle_memory_v1",
+  hiddenButtonsDefault: "hghubx_hidden_buttons_default_v1",
   searchScope: "hghubx_search_scope_v1",
   searchViewMode: "hghubx_search_view_v1",
 } as const;

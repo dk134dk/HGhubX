@@ -27,6 +27,9 @@ import {
 import type { VideoFit } from "../playback/videoFit";
 import { nextQuickRate } from "../playback/playbackRates";
 import { DanmakuQuickPanel } from "../danmaku/DanmakuQuickPanel";
+import { SubtitleOverlay } from "../subtitle/SubtitleOverlay";
+import { SubtitlePanel } from "../subtitle/SubtitlePanel";
+import { useSubtitleSession } from "../subtitle/useSubtitleSession";
 import type { DanmakuController } from "../danmaku/useDanmakuSession";
 import type { FeedMeta } from "./useFeedActions";
 import type { FeedPanel } from "./useFeedViewport";
@@ -38,7 +41,7 @@ import { ScrubTimePill, type ScrubPreviewStore } from "./scrubPreviewStore";
 import type { MobileGestureCue } from "./mobileHold";
 import MobileGestureFeedback from "./MobileGestureFeedback";
 import {
-  IBack, IBoltF, IClose, ICompress, IDanmaku, IGlobe, IList, ILockF, IMore, INext, IPauseF, IPip, IPlayF, ISearch, IVol, IVolMute,
+  IBack, IBoltF, ICaption, IClose, ICompress, IDanmaku, IGlobe, IList, ILockF, IMore, INext, IPauseF, IPip, IPlayF, ISearch, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -172,6 +175,13 @@ export const FeedPlayerShellChrome = memo(function FeedPlayerShellChrome({
   onFollow, openTag, openTagMenu, closePanels, pushPage, toast, topTools, danmaku,
 }: Omit<Props, "clean">) {
   const [danmakuOpen, setDanmakuOpen] = useState(false);
+  const [subtitleOpen, setSubtitleOpen] = useState(false);
+  const subtitle = useSubtitleSession({
+    scopeKey: `${playKey}:${curId}:${curEp}`,
+    title: [meta.episodeTitle, meta.title, meta.desc, ...(meta.tags ?? []), ...(meta.episodes ?? []).map((e) => e.title)].filter(Boolean).join(" "),
+    duration,
+    autoSearch: active && kind === "video",
+  });
   const { capabilities, lineEpoch, activeSource } = useSourceState();
   const { hiddenPlaybackButtons } = usePreferences();
   const portraitDock = usePortraitDock();
@@ -393,6 +403,9 @@ export const FeedPlayerShellChrome = memo(function FeedPlayerShellChrome({
           onOpenShortcuts={() => window.dispatchEvent(new Event("hg:open-shortcuts"))}
           danmakuOn={danmaku?.enabled}
           onOpenDanmaku={danmaku && kind === "video" ? () => setDanmakuOpen(true) : undefined}
+          subtitleOn={subtitle.enabled && subtitle.cues.length > 0}
+          onOpenSubtitle={kind === "video" ? () => setSubtitleOpen(true) : undefined}
+          onOpenMore={() => setPanel("more")}
           onScrubbingChange={onScrubbingChange}
           onToggle={() => videoRef.current?.toggle()}
           onSeek={(t, source) => { videoRef.current?.seek(t, source); playbackClock.publish(t); }}
@@ -574,7 +587,7 @@ export const FeedPlayerShellChrome = memo(function FeedPlayerShellChrome({
                   <IList size={17} />
                 </Button>
               )}
-              {danmaku && kind === "video" && !playbackDisabled && (
+              {danmaku && kind === "video" && !playbackDisabled && !isHidden("danmaku") && (
                 <Button
                   type="button"
                   aria-label={tr("danmaku.title")}
@@ -583,6 +596,17 @@ export const FeedPlayerShellChrome = memo(function FeedPlayerShellChrome({
                   className={`mobile-fs-btn hg-chip shrink-0 rounded-full flex items-center justify-center pressable${danmaku.enabled ? " is-on" : " opacity-75"}`}
                 >
                   <IDanmaku size={16} />
+                </Button>
+              )}
+              {kind === "video" && !playbackDisabled && !isHidden("subtitle") && (
+                <Button
+                  type="button"
+                  aria-label={tr("subtitle.title")}
+                  aria-pressed={subtitle.enabled && subtitle.cues.length > 0}
+                  onClick={() => { triggerHaptic("tap"); setSubtitleOpen(true); }}
+                  className={`mobile-fs-btn hg-chip shrink-0 rounded-full flex items-center justify-center pressable${subtitle.enabled && subtitle.cues.length > 0 ? " is-on" : " opacity-75"}`}
+                >
+                  <ICaption size={16} />
                 </Button>
               )}
               {!isHidden("fullscreen") && <Button onClick={exitFs} aria-label={tr("feed.exitFullscreen")}
@@ -695,46 +719,6 @@ export const FeedPlayerShellChrome = memo(function FeedPlayerShellChrome({
             />
           )}
 
-          <Sheet open={active && panel === "more"} label={tr("feed.playbackSettings")} z={`playback-settings-overlay feed-panel-overlay${useSideDrawer ? " is-landscape-drawer" : ""}`} onClose={() => setPanel(null)}>
-            <PlaybackSettingsPanel showAutoplay={kind === "video" && !playbackDisabled} tracks={<TrackMenu key={playKey} video={videoRef} row />}
-              rate={effRate} onRate={(value) => { onUnlockSpeed(); setRate(value); videoRef.current?.rate(value); }}
-              preferHevc={preferHevc} onPreferHevc={setPreferHevc}
-              qualityOptions={qualityOptions} activeQualityId={activeQuality?.id ?? null} onSelectQuality={onSelectQuality}
-              videoFit={videoFit} onVideoFit={onVideoFit}
-              hasMedia={hasMedia}
-              playbackDisabled={playbackDisabled}
-              muted={muted} onToggleMuted={() => setMuted(value => !value)}
-              onLock={lockControls}
-              collected={collected} collectPending={collectPending} onFav={onFav}
-              liked={liked} likePending={likePending} onLike={onLike}
-              canComments={capabilities.detail.comments} onOpenComments={() => setPanel("comments")}
-              canSwipeEpisode={kind === "video" && capabilities.detail.episodes}
-              swipeEp={swipeEp}
-              onToggleSwipe={() => { const next = !swipeEp; setSwipeEp(next); toast(next ? tr("feed.verticalSwipeForEpisodesOn") : tr("feed.verticalSwipeForEpisodesOff"), "info", "playback-hint"); }}
-              canEpisodes={kind === "video" && capabilities.detail.episodes}
-              onOpenEpisodes={() => setPanel("episodes")}
-              canLines={capabilities.lines}
-              onOpenLines={() => { setPanel(null); openLinePicker(); }}
-              onReplay={() => {
-                videoRef.current?.seek(0, "mobile_replay");
-                playbackClock.publish(0);
-                videoRef.current?.play("mobile_replay");
-                setPanel(null);
-                toast(tr("feed.replayingFromStart"), "info", "playback-hint");
-              }}
-              onEnterPip={pipSupported ? () => toggleUniversalPip(videoRef.current?.el() ?? null, {
-                onBeforeEnter: () => setPanel(null),
-                onNotice: (msg) => toast(msg, "info", "playback-hint"),
-              }) : undefined}
-              fs={fs}
-              fullscreenHidden={!duoSeatedActive && isHidden("fullscreen")}
-              onToggleFullscreen={enterFs ? () => { setPanel(null); if (fs) exitFs(); else enterFs(landscapeVideo); } : undefined}
-              onOpenHandoff={canHandoff ? openHandoff : undefined}
-              danmakuOn={danmaku?.enabled}
-              onOpenDanmaku={danmaku && kind === "video" ? () => { setPanel(null); setDanmakuOpen(true); } : undefined}
-              onClose={() => setPanel(null)} />
-          </Sheet>
-
           {/* 评论：移动端底部弹层（横屏全屏或中大屏切右侧抽屉） */}
           <Sheet open={!duoSideDockCapable && !duoSeatedActive && active && panel === "comments" && capabilities.detail.comments} z={`feed-panel-overlay${useSideDrawer ? " is-landscape-drawer" : ""}`} onClose={() => setPanel(null)}>
             <div className="feed-comments-sheet">
@@ -794,6 +778,51 @@ export const FeedPlayerShellChrome = memo(function FeedPlayerShellChrome({
         </>
       )}
 
+      <Sheet open={active && panel === "more"} label={tr("feed.playbackSettings")} z={`playback-settings-overlay feed-panel-overlay${useSideDrawer ? " is-landscape-drawer" : ""}`} onClose={() => setPanel(null)}>
+        <PlaybackSettingsPanel showAutoplay={kind === "video" && !playbackDisabled} tracks={<TrackMenu key={playKey} video={videoRef} row />}
+          rate={effRate} onRate={(value) => { onUnlockSpeed(); setRate(value); videoRef.current?.rate(value); }}
+          preferHevc={preferHevc} onPreferHevc={setPreferHevc}
+          qualityOptions={qualityOptions} activeQualityId={activeQuality?.id ?? null} onSelectQuality={onSelectQuality}
+          videoFit={videoFit} onVideoFit={onVideoFit}
+          hasMedia={hasMedia}
+          playbackDisabled={playbackDisabled}
+          muted={muted} onToggleMuted={() => setMuted(value => !value)}
+          onLock={lockControls}
+          collected={collected} collectPending={collectPending} onFav={onFav}
+          liked={liked} likePending={likePending} onLike={onLike}
+          canComments={capabilities.detail.comments} onOpenComments={() => setPanel("comments")}
+          canSwipeEpisode={kind === "video" && capabilities.detail.episodes}
+          swipeEp={swipeEp}
+          onToggleSwipe={() => { const next = !swipeEp; setSwipeEp(next); toast(next ? tr("feed.verticalSwipeForEpisodesOn") : tr("feed.verticalSwipeForEpisodesOff"), "info", "playback-hint"); }}
+          canEpisodes={kind === "video" && capabilities.detail.episodes}
+          onOpenEpisodes={() => setPanel("episodes")}
+          canLines={capabilities.lines}
+          onOpenLines={() => { setPanel(null); openLinePicker(); }}
+          onReplay={() => {
+            videoRef.current?.seek(0, "mobile_replay");
+            playbackClock.publish(0);
+            videoRef.current?.play("mobile_replay");
+            setPanel(null);
+            toast(tr("feed.replayingFromStart"), "info", "playback-hint");
+          }}
+          onEnterPip={pipSupported ? () => toggleUniversalPip(videoRef.current?.el() ?? null, {
+            onBeforeEnter: () => setPanel(null),
+            onNotice: (msg) => toast(msg, "info", "playback-hint"),
+          }) : undefined}
+          fs={fs}
+          fullscreenHidden={!duoSeatedActive && isHidden("fullscreen")}
+          onToggleFullscreen={enterFs ? () => { setPanel(null); if (fs) exitFs(); else enterFs(landscapeVideo); } : undefined}
+          onOpenHandoff={canHandoff ? openHandoff : undefined}
+          danmakuOn={danmaku?.enabled}
+          onOpenDanmaku={danmaku && kind === "video" ? () => { setPanel(null); setDanmakuOpen(true); } : undefined}
+          subtitleOn={subtitle.enabled && subtitle.cues.length > 0}
+          onOpenSubtitle={kind === "video" ? () => { setPanel(null); setSubtitleOpen(true); } : undefined}
+          onOpenShortcuts={isDesktop ? () => { setPanel(null); window.dispatchEvent(new Event("hg:open-shortcuts")); } : undefined}
+          theater={theater}
+          onTheater={isDesktop ? () => { setPanel(null); setTheater((v) => !v); } : undefined}
+          onClose={() => setPanel(null)} />
+      </Sheet>
+
       {!isDesktop && active && !controlsLocked && qualityOptions && qualityOptions.length >= 2 && onSelectQuality && (
         <MobilePlayerPopover
           open={quickMenu === "quality"}
@@ -836,6 +865,10 @@ export const FeedPlayerShellChrome = memo(function FeedPlayerShellChrome({
       )}
       {danmaku && danmakuOpen && kind === "video" && (
         <DanmakuQuickPanel open={active && danmakuOpen} onClose={() => setDanmakuOpen(false)} controller={danmaku} useSideDrawer={useSideDrawer} />
+      )}
+      {active && kind === "video" && <SubtitleOverlay clock={playbackClock} session={subtitle} />}
+      {subtitleOpen && kind === "video" && (
+        <SubtitlePanel open={active && subtitleOpen} onClose={() => setSubtitleOpen(false)} session={subtitle} useSideDrawer={useSideDrawer} />
       )}
     </>
   );

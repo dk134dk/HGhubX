@@ -2,8 +2,8 @@ import { useState, type ReactNode } from "react";
 import { Button, Input, SegmentedControl, Surface } from "../../shared/ui/ios/controls";
 import { Toggle } from "../../shared/ui/ui";
 import {
-  IBoltF, IClock, IClose, IComment, ICompress, IDanmaku, IExpand, IGlobe, IHeart, IHeartF,
-  IList, ILockF, IMoon, IPip, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute,
+  IBoltF, ICaption, IClock, IClose, IComment, ICompress, IDanmaku, IExpand, IGlobe, IHeart, IHeartF,
+  IInfo, IList, ILockF, IMoon, IPip, IRefresh, IStar, IStarF, ITheater, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -76,6 +76,11 @@ export type PlaybackSettingsPanelProps = {
   onOpenHandoff?: () => void;
   danmakuOn?: boolean;
   onOpenDanmaku?: () => void;
+  subtitleOn?: boolean;
+  onOpenSubtitle?: () => void;
+  onOpenShortcuts?: () => void;
+  theater?: boolean;
+  onTheater?: () => void;
   onClose: () => void;
 };
 
@@ -90,7 +95,7 @@ export function PlaybackSettingsPanel({
   canEpisodes = false, onOpenEpisodes,
   canLines = false, onOpenLines,
   onReplay, onEnterPip, fs = false, fullscreenHidden = false, onToggleFullscreen,
-  onOpenHandoff, danmakuOn = false, onOpenDanmaku, onClose,
+  onOpenHandoff, danmakuOn = false, onOpenDanmaku, subtitleOn = false, onOpenSubtitle, onOpenShortcuts, theater = false, onTheater, onClose,
 }: PlaybackSettingsPanelProps) {
   const sleep = useSleepTimer();
   const [showCustomSleep, setShowCustomSleep] = useState(false);
@@ -151,6 +156,34 @@ export function PlaybackSettingsPanel({
       active: danmakuOn,
       toggle: true,
       onClick: onOpenDanmaku,
+    });
+  }
+  if (hasMedia && !playbackDisabled && onOpenSubtitle) {
+    tiles.push({
+      id: "subtitle",
+      label: tr("subtitle.title"),
+      icon: <ICaption size={18} />,
+      active: subtitleOn,
+      toggle: true,
+      onClick: onOpenSubtitle,
+    });
+  }
+  if (onOpenShortcuts) {
+    tiles.push({
+      id: "shortcuts",
+      label: tr("common.keyboardShortcuts"),
+      icon: <IInfo size={18} />,
+      onClick: onOpenShortcuts,
+    });
+  }
+  if (onTheater) {
+    tiles.push({
+      id: "theater",
+      label: tr("feed.theaterMode"),
+      icon: <ITheater size={18} />,
+      active: theater,
+      toggle: true,
+      onClick: onTheater,
     });
   }
   if (hasMedia && !playbackDisabled && onEnterPip) {

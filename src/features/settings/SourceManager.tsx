@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
-  api, hasBrowsableSourceOrigin, hostOf, isMobile,
+  api, hasBrowsableSourceOrigin, hostOf, isMobile, platform,
   type InstalledSourceSummary, type SourceCookieOverviewItem, type SourceStateSnapshot, type SubscriptionPreview, type SubscriptionSiteInput,
 } from "../../shared/api/api";
 import { formatApiErrorReason, formatSourceImportError, formatUserError } from "../../shared/api/errorFormat";
@@ -32,6 +32,11 @@ import {
   type SourceOrganizationUpdate,
 } from "./sourceOrganization";
 import { useSourceChecks } from "./useSourceChecks";
+import {
+  buildSourceBackupMeta, mergeSourceBackupOrganization, parseSourceBackup,
+  type ParsedSourceBackup,
+} from "../../shared/model/sourceBackup";
+import { shareExportFile } from "../../shared/lib/shareExportFile";
 import "./source-manager.css";
 
 const LanInterconnect = lazy(() => import("./LanInterconnect"));
@@ -229,6 +234,9 @@ export default function SourceManager({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [confirmBatch, setConfirmBatch] = useState(false);
   const [confirmRemoveSource, setConfirmRemoveSource] = useState<InstalledSourceSummary | null>(null);
+  const [confirmBackupExport, setConfirmBackupExport] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<{ raw: string; parsed: ParsedSourceBackup } | null>(null);
+  const [backupError, setBackupError] = useState("");
   const [removeError, setRemoveError] = useState("");
   const [openMenu, setOpenMenu] = useState<OpenSourceMenu | null>(null);
   const [menuPos, setMenuPos] = useState<MenuPosition | null>(null);
@@ -407,6 +415,19 @@ export default function SourceManager({
     if (!alreadyBusy) setBusy(true);
     setError("");
     try {
+      // 备份文件先预览确认（覆盖/降级/切换激活源），不直接走普通导入。
+      let parsedBackup: ParsedSourceBackup | null = null;
+      try {
+        parsedBackup = parseSourceBackup(raw);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : tr("source.backupInvalid"));
+        return;
+      }
+      if (parsedBackup) {
+        setBackupError("");
+        setPendingRestore({ raw, parsed: parsedBackup });
+        return;
+      }
       const res = await api.sourceResolveImport(raw, true);
       if (res.kind === "subscription") {
         setSubscription(res.preview);
@@ -550,6 +571,105 @@ export default function SourceManager({
       return;
     }
     await doImport(raw, true);
+  };
+
+  const exportBackup = async () => {
+    if (sourceActionsBusy) return;
+    setActionId("backup:export");
+    setError("");
+    setBackupError("");
+    try {
+      let currentOrganization = organization;
+      try {
+        currentOrganization = readSourceOrganization();
+      } catch {
+        setOrganizationError(tr("source.couldNotLoadVideoSourcePreferences"));
+        setBackupError(tr("source.couldNotLoadVideoSourcePreferences"));
+        return;
+      }
+      const meta = buildSourceBackupMeta(
+        currentOrganization,
+        installed.map((src) => src.id),
+        state?.activeSourceId ?? null,
+      );
+      const title = tr("source.backupExportTitle");
+      // 桌面/iOS/HarmonyOS 由 Rust 原生定位/分享；Android 走 shareFile 桥。
+      const reveal = !isMobile || platform === "ios" || platform === "harmony";
+      const res = await api.sourceExportBackup(meta, reveal, title);
+      setConfirmBackupExport(false);
+      if (res.nativeOpened || res.nativeOutcome === "cancelled") {
+        if (res.nativeOutcome !== "cancelled") toast(tr("source.backupSaved"), "ok");
+        return;
+      }
+      const shared = await shareExportFile({
+        filename: res.filename,
+        path: res.path,
+        content: res.content,
+        title,
+        platform,
+      });
+      if (shared === "shared") toast(tr("source.backupShared"), "ok");
+      else if (shared === "download") toast(tr("source.backupSaved"), "ok");
+      else if (shared === "unsupported") setError(tr("source.backupExportFailed"));
+    } catch (e) {
+      const message = formatUserError(e, N_("source.backupExportFailed"));
+      setError(message);
+      setBackupError(message);
+    } finally {
+      setActionId("");
+    }
+  };
+
+  const restoreBackup = async () => {
+    if (!pendingRestore || sourceActionsBusy) return;
+    const { raw, parsed } = pendingRestore;
+    setActionId("backup:restore");
+    setError("");
+    setBackupError("");
+    try {
+      let importedIds: string[] = [];
+      let failedCount = 0;
+      if (parsed.sourceIds.length > 0) {
+        // activate=false：避免 bundle 导入把第一个源设为激活，稍后按备份恢复。
+        const res = await api.sourceResolveImport(raw, false);
+        if (res.kind === "subscription") throw new Error(tr("source.backupInvalid"));
+        if (res.kind === "bundleImported") {
+          importedIds = res.imported.map((summary) => summary.id);
+          failedCount = res.failed.length;
+        } else {
+          importedIds = [res.summary.id];
+        }
+      }
+      let snapshot = await load(false);
+      const applicableIds = new Set<string>([
+        ...(snapshot?.sources.map((src) => src.id) ?? installed.map((src) => src.id)),
+        ...importedIds,
+      ]);
+      const mergeError = commitOrganization(
+        (prev) => mergeSourceBackupOrganization(prev, parsed.meta, applicableIds),
+      );
+      if (mergeError) setOrganizationError(mergeError);
+      const activeId = parsed.meta.activeSourceId;
+      if (activeId && applicableIds.has(activeId) && snapshot?.activeSourceId !== activeId) {
+        snapshot = await api.sourceActivate(activeId);
+        setState(snapshot);
+      }
+      notifySourceChanged(snapshot ?? await load());
+      setPendingRestore(null);
+      setDraft("");
+      toast(
+        failedCount > 0
+          ? tr("source.backupRestoredWithFailures", importedIds.length, parsed.meta.groups.length, failedCount)
+          : tr("source.backupRestored", importedIds.length, parsed.meta.groups.length),
+        failedCount > 0 || mergeError ? "info" : "ok",
+      );
+    } catch (e) {
+      const message = formatSourceImportError(e).message;
+      setError(message);
+      setBackupError(message);
+    } finally {
+      setActionId("");
+    }
   };
 
   const activate = async (id: string | null, name?: string) => {
@@ -1179,7 +1299,6 @@ export default function SourceManager({
                       <IFileText size={14} />
                       <span>{tr("source.file")}</span>
                     </Button>
-                    <input ref={fileRef} type="file" accept=".json,.hgsrc,.txt" className="hidden" onChange={(e) => void onFilePick(e.target.files?.[0])} />
                   </div>
                 </div>
                 <SourceGroupPicker value={importSelection} onChange={setImportGroups} disabled={busy || sourceActionsBusy} />
@@ -1214,6 +1333,27 @@ export default function SourceManager({
                 </div>
               </>
             )}
+          </div>
+        )}
+        {!subscription && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              disabled={sourceActionsBusy}
+              onClick={() => { setBackupError(""); setConfirmBackupExport(true); }}
+              className={`${SOURCE_ACTION} inline-flex items-center gap-1.5`}
+            >
+              {tr("source.backupExportTitle")}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={sourceActionsBusy}
+              onClick={() => fileRef.current?.click()}
+              className={`${SOURCE_ACTION} inline-flex items-center gap-1.5`}
+            >
+              {tr("source.backupRestoreTitle")}
+            </Button>
+            <input ref={fileRef} type="file" accept=".json,.hgsrc,.txt" className="hidden" onChange={(e) => void onFilePick(e.target.files?.[0])} />
           </div>
         )}
 
@@ -1727,6 +1867,37 @@ export default function SourceManager({
     />
   );
 
+  const backupDialogs = (
+    <>
+      <ConfirmDialog
+        open={open && confirmBackupExport}
+        onClose={() => { if (actionId !== "backup:export") setConfirmBackupExport(false); }}
+        title={tr("source.backupExportTitle")}
+        body={<p className="break-words">{tr("source.backupExportDesc", installed.length, organization.groups.length)}</p>}
+        confirmLabel={tr("source.backupExportAction")}
+        danger={false}
+        busy={actionId === "backup:export"}
+        error={backupError || null}
+        onConfirm={() => void exportBackup()}
+      />
+      <ConfirmDialog
+        open={open && pendingRestore !== null}
+        onClose={() => { if (actionId !== "backup:restore") setPendingRestore(null); }}
+        title={tr("source.backupRestoreTitle")}
+        body={pendingRestore ? (
+          <p className="break-words">
+            {tr("source.backupRestoreDesc", pendingRestore.parsed.sourceIds.length, pendingRestore.parsed.meta.groups.length)}
+          </p>
+        ) : ""}
+        confirmLabel={tr("source.backupRestoreAction")}
+        danger={false}
+        busy={actionId === "backup:restore"}
+        error={backupError || null}
+        onConfirm={() => void restoreBackup()}
+      />
+    </>
+  );
+
   const lanDialog = open && lanOpen ? (
     <Suspense fallback={null}>
       <LanInterconnect
@@ -1814,6 +1985,7 @@ export default function SourceManager({
         {body}
         {mobileActionSheet}
         {removeConfirmDialog}
+        {backupDialogs}
         {lanDialog}
         {cookieManagerDialog}
         {mobileScanModal}
@@ -1828,6 +2000,7 @@ export default function SourceManager({
         : <Modal open={open && !scanOpen && !lanOpen && !cookieManagerOpen} onClose={closePanel} label={panelTitle} width={720}>{body}</Modal>}
       {mobileActionSheet}
       {removeConfirmDialog}
+      {backupDialogs}
       {lanDialog}
       {cookieManagerDialog}
       {mobileScanModal}

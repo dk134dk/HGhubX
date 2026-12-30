@@ -23,6 +23,11 @@ export const PLAYBACK_BUTTONS = [
   { id: "rate", label: N_("common.speed"), hint: N_("shared.fullscreenBarHoldVideoOrOpen") },
   { id: "lockControls", label: N_("feed.lockScreen"), hint: N_("shared.fullscreenTopRightAndCleanView") },
   { id: "pip", label: N_("player.pip"), hint: N_("shared.fullscreenTopRightStillAvailableInMore") },
+  { id: "danmaku", label: N_("danmaku.title"), hint: N_("shared.portraitDockStillAvailableInMore") },
+  { id: "subtitle", label: N_("subtitle.title"), hint: N_("shared.portraitDockStillAvailableInMore") },
+  { id: "shortcuts", label: N_("common.keyboardShortcuts"), hint: N_("shared.portraitDockStillAvailableInMore") },
+  { id: "sleepTimer", label: N_("sleepTimer.title"), hint: N_("shared.portraitDockStillAvailableInMore") },
+  { id: "theater", label: N_("feed.theaterMode"), hint: N_("shared.portraitDockStillAvailableInMore") },
   { id: "settings", label: N_("common.more"), hint: N_("shared.alwaysKeptVisibleSoHiddenControls"), alwaysVisible: true },
 ] as const;
 
@@ -37,6 +42,17 @@ export const MINIMAL_HIDDEN_PLAYBACK_BUTTONS: readonly PlaybackButton[] = [
   "swipeEpisode",
   "rate",
   "lockControls",
+  "pip",
+  "danmaku",
+];
+
+/** Low-frequency controls tucked into 「···」 by default (user can pin them back). */
+export const DEFAULT_HIDDEN_PLAYBACK_BUTTONS: readonly PlaybackButton[] = [
+  "danmaku",
+  "shortcuts",
+  "sleepTimer",
+  "lockControls",
+  "theater",
   "pip",
 ];
 

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import type { PlaybackClock, VideoHandle } from "../playback";
 import type { Toast } from "../../shared/model/store";
 import {
-  clampGestureSeek, getGestureZone, getHoldPoint, initialHoldSpeedStep, moveSpeedHold, startSpeedHold,
-  DOUBLE_TAP_MS, HOLD_DELAY_MS, HOLD_SPEED_STEPS, TAP_JUMP_SECS,
+  clampGestureSeek, getGestureZone, getHoldPoint, initialHoldSpeedStep, moveSpeedHold, resolveGestureScrubTarget, startSpeedHold,
+  DOUBLE_TAP_MS, HOLD_DELAY_MS, HOLD_SPEED_STEPS, SCRUB_DEADZONE_PX, TAP_JUMP_SECS,
   type GestureZone, type HoldRect, type HoldRotation, type MobileGestureCue, type SpeedHold,
 } from "./mobileHold";
+import { SEEK_EXPANSION_FULL_MS, SEEK_EXPANSION_START_MS } from "../../shared/model/seekSensitivity";
 import { resolveFullscreenEpisodeSwipe } from "./fullscreenEpisodeSwipe";
 import { createScrubPreviewStore } from "./scrubPreviewStore";
 import type { FeedPanel, PinchState } from "./useFeedViewport";
@@ -33,6 +34,8 @@ type Args = {
   setIdle: Dispatch<SetStateAction<boolean>>;
   arm: () => void;
   wake: () => void;
+  /** Restart hide timer without revealing hidden controls. */
+  poke: () => void;
   swipeEp: boolean;
   kind: "video" | "post";
   curId: number;
@@ -43,6 +46,8 @@ type Args = {
   dragFeed?: (dy: number) => void;
   settleDrag?: (dir: -1 | 0 | 1) => void;
   duration: number;
+  /** 「快进/回退灵敏度」基准秒数：快速横滑固定跳该秒数，按住展开以它为基准。 */
+  seekSensitivitySecs: number;
   playUrl: string;
   playKey: string;
   setPanel: Dispatch<SetStateAction<FeedPanel>>;
@@ -54,8 +59,8 @@ type Args = {
 
 export function useFeedTouchGestures({
   videoRef, pinchRef, zoomStageRef, playbackClock, isDesktop, active, controlsLocked, setControlsLocked, showHoldGuide, holdEnabled, rate,
-  rotated, fs, clean, setClean, idle, autoIdle, setIdle, arm, wake, swipeEp, kind, curId, epMap, setEpMap,
-  episodesLength, go, dragFeed, settleDrag, duration, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast,
+  rotated, fs, clean, setClean, idle, autoIdle, setIdle, arm, wake, poke, swipeEp, kind, curId, epMap, setEpMap,
+  episodesLength, go, dragFeed, settleDrag, duration, seekSensitivitySecs, playUrl, playKey, setPanel, setTagMenu, toast, episodeToast,
 }: Args) {
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -91,9 +96,29 @@ export function useFeedTouchGestures({
   const gesture = useRef<{
     pointerId: number; x: number; y: number; clientX: number; clientY: number; startY: number; t: number; panAt: number; timer: number | null;
     mode: "idle" | "hold" | "scrub" | "pan"; base: number; width: number; playing: boolean;
+    scrubAt: number; lastDx: number; scrubFrame: number | null; expansionNotified: boolean;
     revealOnly: boolean; dragged: boolean;
     zone: GestureZone; hold: SpeedHold | null; rect: HoldRect; rotation: HoldRotation;
   } | null>(null);
+  const scrubTotal = () => {
+    const rawTotal = duration || videoRef.current?.el()?.duration || 0;
+    return Number.isFinite(rawTotal) && rawTotal > 0 ? rawTotal : 0;
+  };
+  /* Quick swipe previews base ± sensitivity step; holding expands the jump
+     smoothly by distance (see resolveGestureScrubTarget). Shared by onMove
+     and the expansion frame loop so a stationary finger still expands. */
+  const previewScrub = (g: { base: number; width: number; scrubAt: number }, dx: number) => {
+    const total = scrubTotal();
+    if (!total) return null;
+    const target = resolveGestureScrubTarget({
+      base: g.base, dx, width: g.width, duration: total,
+      sensitivitySecs: seekSensitivitySecs, heldMs: g.scrubAt ? Date.now() - g.scrubAt : 0,
+    });
+    scrubTarget.current = target;
+    scrubPreview.set(target / total);
+    setGestureScrubbing(true);
+    return target;
+  };
   const chromeSwipe = useRef<{
     pointerId: number; x: number; y: number; t: number; axisAt: number;
     axis: "none" | "vertical" | "horizontal"; dragged: boolean;
@@ -278,6 +303,7 @@ export function useFeedTouchGestures({
         rotation,
       };
       if (gesture.current?.timer) window.clearTimeout(gesture.current.timer);
+      if (gesture.current?.scrubFrame) window.cancelAnimationFrame(gesture.current.scrubFrame);
       if (gesture.current?.mode === "scrub") {
         setGestureScrubbing(false);
         scrubPreview.set(null);
@@ -293,8 +319,7 @@ export function useFeedTouchGestures({
     }
     if (gesture.current || e.button !== 0) return;
     const revealOnly = autoIdle && !clean && !idle;
-    if (revealOnly) wake();
-    else arm();
+    poke();
     lastMoveArmAtRef.current = Date.now();
     const width = point.width || 1;
     const zone = getGestureZone(point.x, point.width);
@@ -302,6 +327,7 @@ export function useFeedTouchGestures({
     const g = {
       pointerId, x: point.x, y: point.y, clientX: e.clientX, clientY: e.clientY, startY: point.y, t: Date.now(), panAt: 0, base: videoRef.current?.el()?.currentTime ?? playbackClock.getSnapshot(), width,
       mode: "idle" as const,
+      scrubAt: 0, lastDx: 0, scrubFrame: null as number | null, expansionNotified: false,
       zone, hold: null as SpeedHold | null, rect, rotation,
       playing: videoRef.current?.el()?.paused === false,
       revealOnly, dragged: false,
@@ -338,7 +364,7 @@ export function useFeedTouchGestures({
       const now = Date.now();
       if (now - lastMoveArmAtRef.current >= 200) {
         lastMoveArmAtRef.current = now;
-        arm();
+        poke();
       }
       pointersRef.current.set(e.pointerId, { x: point.x, y: point.y });
     }
@@ -378,11 +404,33 @@ export function useFeedTouchGestures({
     }
 
     if (g.mode === "idle") {
-      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy)) {
+      if (Math.abs(dx) > SCRUB_DEADZONE_PX && Math.abs(dx) > Math.abs(dy)) {
         if (g.timer) window.clearTimeout(g.timer);
         g.mode = "scrub";
+        g.scrubAt = Date.now();
+        g.lastDx = dx;
+        g.expansionNotified = false;
+        /* Quick release: fixed ±sensitivity jump. Holding expands the jump
+           smoothly by distance; the frame loop keeps the preview expanding
+           even with a stationary finger, and stops once fully expanded
+           (later moves preview through onMove). A haptic tick marks the
+           moment expansion begins. */
+        const expandTick = () => {
+          const cur = gesture.current;
+          if (!cur || cur.pointerId !== g.pointerId || cur.mode !== "scrub" || document.hidden) return;
+          const heldMs = Date.now() - cur.scrubAt;
+          if (heldMs >= SEEK_EXPANSION_START_MS && !cur.expansionNotified) {
+            cur.expansionNotified = true;
+            if (Math.abs(cur.lastDx) > SCRUB_DEADZONE_PX) triggerHaptic("tick");
+          }
+          previewScrub(cur, cur.lastDx);
+          cur.scrubFrame = heldMs < SEEK_EXPANSION_FULL_MS
+            ? window.requestAnimationFrame(expandTick)
+            : null;
+        };
+        g.scrubFrame = window.requestAnimationFrame(expandTick);
         clearTap();
-        wake();
+        poke();
         videoRef.current?.pause();
       } else if (Math.abs(dy) > 14) {
         if (g.timer) window.clearTimeout(g.timer);
@@ -407,13 +455,8 @@ export function useFeedTouchGestures({
     }
 
     if (g.mode === "scrub") {
-      const rawTotal = duration || videoRef.current?.el()?.duration || 0;
-      const total = Number.isFinite(rawTotal) && rawTotal > 0 ? rawTotal : 0;
-      if (!total) return;
-      const target = Math.max(0, Math.min(total, g.base + (dx / g.width) * total));
-      scrubTarget.current = target;
-      scrubPreview.set(target / total);
-      setGestureScrubbing(true);
+      g.lastDx = dx;
+      previewScrub(g, dx);
     }
   };
 
@@ -421,7 +464,7 @@ export function useFeedTouchGestures({
     if (e) {
       // A normal pointerup is followed by lostpointercapture; do not cancel its pending double tap.
       if (!pointersRef.current.delete(e.pointerId)) return;
-      arm();
+      poke();
     }
     if (pointersRef.current.size < 2 && pinchRef.current) {
       pinchRef.current = null;
@@ -444,6 +487,7 @@ export function useFeedTouchGestures({
       return;
     }
     window.clearTimeout(g.timer ?? undefined);
+    if (g.scrubFrame) window.cancelAnimationFrame(g.scrubFrame);
     if (cancelled) clearTap();
     if (g.mode === "hold") {
       if (!cancelled && e && g.hold && activeRef.current && !controlsLocked && !document.hidden && videoRef.current?.isActive()) {
@@ -458,7 +502,21 @@ export function useFeedTouchGestures({
       return;
     }
     if (g.mode === "scrub") {
-      const target = scrubTarget.current;
+      let target = scrubTarget.current;
+      if (!cancelled && e) {
+        /* Decide from the release point, not the last move: direction,
+           distance and a return inside the deadzone (which cancels) must
+           reflect where the finger actually lifted. getHoldPoint keeps this
+           in player coordinates under the rotated fullscreen stage. */
+        const point = getHoldPoint(e.clientX, e.clientY, g.rect, g.rotation);
+        const finalDx = point.x - g.x;
+        const total = scrubTotal();
+        if (Math.abs(finalDx) <= SCRUB_DEADZONE_PX) target = null;
+        else if (total) target = resolveGestureScrubTarget({
+          base: g.base, dx: finalDx, width: g.width, duration: total,
+          sensitivitySecs: seekSensitivitySecs, heldMs: Date.now() - g.scrubAt,
+        });
+      }
       if (!cancelled && target != null) {
         videoRef.current?.seek(target, "mobile_gesture");
         playbackClock.publish(target);
@@ -485,7 +543,7 @@ export function useFeedTouchGestures({
       const first = lastTapRef.current;
       clearTap();
       if (first && first.zone === g.zone && Math.hypot(first.clientX - g.clientX, first.clientY - g.clientY) <= 48) {
-        arm();
+        poke();
         if (g.zone === "center") videoRef.current?.toggle();
         else jump(g.zone);
       } else {
@@ -497,7 +555,8 @@ export function useFeedTouchGestures({
           clean, idle, x: g.x, y: g.y, clientX: g.clientX, clientY: g.clientY, zone: g.zone,
           timer: window.setTimeout(() => {
             lastTapRef.current = null;
-            if (revealOnly || !activeRef.current) return;
+            if (!activeRef.current) return;
+            if (revealOnly) { wake(); return; }
             setClean(nextClean);
             if (wasFs) setIdle(nextIdle);
           }, DOUBLE_TAP_MS),

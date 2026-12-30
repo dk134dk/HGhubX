@@ -29,6 +29,12 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   await mkdir(output, { recursive: true });
   const origin = vite.resolvedUrls.local[0];
+  // Fork default hides low-frequency buttons (lock etc.) into the more panel;
+  // this fixture exercises the visible-button layout, so seed none hidden.
+  await page.addInitScript(() => {
+    localStorage.setItem("hghubx_app_v1", JSON.stringify({ hiddenPlaybackButtons: [] }));
+    localStorage.setItem("hghubx_hidden_buttons_default_v1", "1");
+  });
   await page.goto(new URL("/tests/home-controls.html", origin).href, { waitUntil: "networkidle" });
   await page.locator(".mobile-playback-dock").waitFor();
   const probe = name => page.evaluate(key => window.homeControlsProbe[key](), name);

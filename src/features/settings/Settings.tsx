@@ -37,6 +37,8 @@ import SleepTimerSetting from "./SleepTimerSetting";
 import DanmakuSettings from "../danmaku/DanmakuSettings";
 import { formatSleepRemaining, useSleepTimer } from "../../shared/model/sleepTimer";
 import IdleControlsSetting from "./IdleControlsSetting";
+import SeekSensitivitySetting from "./SeekSensitivitySetting";
+import KeyboardSeekSetting from "./KeyboardSeekSetting";
 import PlaybackControlSettings from "./PlaybackControlSettings";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { IBack, IBold, IBoltF, IBroom, IChevR, IClock, ICompress, IFileText, IFilm, IFilter, IGlobe, IHeadphones, IHeart, IHome, IInfo, ILayers, ILink, ILockF, IMoon, IPip, IRefresh, ISearch, ISettings, IShare, ISpark, ISun, IVol, IVolMute } from "../../shared/ui/icons";
@@ -51,6 +53,7 @@ const ProxySettings = lazy(() => import("./ProxySettings"));
 const SourceManager = lazy(() => import("./SourceManager"));
 const SiteCookieManagerModal = lazy(() => import("./SiteCookieManagerModal"));
 const LanInterconnect = lazy(() => import("./LanInterconnect"));
+const WebDavSettings = lazy(() => import("../webdav/WebDavSettings"));
 import { EngineChoice } from "../playback/native/EngineChoice";
 const UsageAgreementText = lazy(() => import("../../shared/ui/UsageAgreement").then((m) => ({ default: m.UsageAgreementText })));
 
@@ -438,7 +441,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     autoPip && hasAutoPip && tr("settings.autoPip"),
     skipIntroSecs > 0 && tr("settings.introS", skipIntroSecs),
     skipOutroSecs > 0 && tr("settings.outroS", skipOutroSecs),
-    isMobile && hiddenPlaybackButtons.length > 0 && tr("settings.hidden", hiddenPlaybackButtons.length),
+    hiddenPlaybackButtons.length > 0 && tr("settings.hidden", hiddenPlaybackButtons.length),
   ].filter(Boolean).join(" · ");
   const contentSummary = contentPrefs.paused
     ? tr("settings.blockingPaused")
@@ -633,7 +636,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
 
   const section = (group: SettingGroup, summary: ReactNode, renderBody: () => ReactNode, clustered = false) => {
     if (searchActive && !visibleGroupSet.has(group)) return null;
-    const directAction = !wideDesktop && !searchActive && (group === "lan" || (group === "sources" && !capabilities.lines));
+    const directAction = !wideDesktop && !searchActive && group === "sources" && !capabilities.lines;
     const isOpen = directAction ? false : isGroupVisible(group);
     return (
       <SettingsSection
@@ -650,12 +653,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
         eagerMount={!isMobile && group === "storage"}
         onToggle={() => {
           if (directAction) {
-            if (group === "lan") {
-              readGroup(group);
-              setLanOpen(true);
-            } else if (group === "sources") {
-              setSourceOpen(true);
-            }
+            setSourceOpen(true);
             return;
           }
           const opening = !isOpen;
@@ -772,7 +770,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               <span className="ios-setting-icon" aria-hidden="true"><IGlobe size={16} /></span>
               <span>{tr("settings.language.title")}</span>
             </div>
-            <LanguageSettings open={isGroupVisible("general")} />
+            <LanguageSettings />
           </>, clustered);
       case "playback":
         return section("playback", <PlaybackSummaryLine baseSummary={playbackSummary} />, () => <>
@@ -866,6 +864,8 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               <span className="ios-setting-icon" aria-hidden="true"><IFilter size={16} /></span>
               <span>{tr("settings.subhead.playbackAssist")}</span>
             </div>
+            {isMobile && <SeekSensitivitySetting />}
+            {!isMobile && <KeyboardSeekSetting />}
             <SkipIntroOutroSetting />
             <DanmakuSettings />
             <div className="ios-settings-row">
@@ -890,7 +890,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </div>
             )}
             <IdleControlsSetting />
-            {isMobile && <PlaybackControlSettings />}
+            <PlaybackControlSettings />
           </>, clustered);
       case "content":
         return section("content", contentSummary, () => <ContentPreferencesSettings />, clustered);
@@ -942,7 +942,8 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             )}
           </>), clustered);
       case "lan":
-        return section("lan", lanSummary, () => (wideDesktop ? (
+        return section("lan", lanSummary, () => (<>
+          {wideDesktop ? (
             (lanGroupVisited || lanVisible) ? (
               <Suspense fallback={<div className="flex justify-center py-8"><Loader className="w-6 h-6" /></div>}>
                 <LanInterconnect
@@ -962,7 +963,9 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </div>
               <IChevR size={15} className="text-mut" />
             </Button>
-          )), clustered);
+          )}
+          <Suspense fallback={null}><WebDavSettings /></Suspense>
+        </>), clustered);
       case "network":
         return section("network", networkSummary, () => <>
             {(networkGroupVisited || networkVisible) && (
@@ -1202,7 +1205,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           </>, clustered);
       case "about":
         return section("about", aboutSummary, () => <>
-            <AppUpdateSettings available={appUpdate} />
+            <AppUpdateSettings available={appUpdate} onOpenAbout={() => setAbout(true)} />
             <Button onClick={() => setAbout(true)} className="ios-settings-row text-left pressable">
               <span className="ios-setting-icon"><IInfo size={16} /></span>
               <div className="flex-1">

@@ -515,6 +515,8 @@ export const api = {
   sourceSetAllowUntrusted: (allow: boolean) =>
     call<SourceStateSnapshot>("source_set_allow_untrusted", { allow }),
   sourceCreateShareLink: (ids: string[]) => call<string>("source_create_share_link", { ids }),
+  sourceExportBackup: (backup: unknown, reveal: boolean, title: string, writeFile?: boolean) =>
+    call<SourceBackupExport>("source_export_backup", { backup, reveal, title, writeFile: writeFile ?? null }),
   sourceCheckUpdate: (id: string) => call<SourceUpdateOutcome>("source_check_update", { id }),
   sourceTest: (id: string, query?: string) =>
     call<SourceTestOutcome>("source_test", { id, query: query ?? null }),
@@ -682,6 +684,11 @@ export const api = {
   downloadAndroidUpdate: (expectedTag: string, onProgress: Channel<{ phase: string; percent: number | null }>) =>
     invoke<{ ok: boolean }>("download_android_update", { expectedTag, onProgress }),
   cancelAndroidUpdate: () => invoke<void>("cancel_android_update"),
+  /* Fork 双仓库手动检查：自己仓库 dk 版 + 上游正式版（只查看） */
+  checkDualUpdates: () => call<DualUpdateInfo>("check_dual_updates"),
+  downloadForkAndroidUpdate: (expectedTag: string, onProgress: Channel<{ phase: string; percent: number | null }>) =>
+    invoke<{ ok: boolean }>("download_fork_android_update", { expectedTag, onProgress }),
+  cancelForkAndroidUpdate: () => invoke<void>("cancel_fork_android_update"),
   desktopUpdateCapability: () => invoke<DesktopUpdateCapability | null>("desktop_update_capability"),
   reserveDesktopUpdate: () => invoke<{ attemptId: number }>("reserve_desktop_update"),
   installDesktopUpdate: (expectedTag: string, attemptId: number, onProgress: Channel<DesktopUpdateProgress>) =>
@@ -757,7 +764,20 @@ export const api = {
     }),
   danmakuSourceFetch: (id: number, ep: number) =>
     invoke<DanmakuFetchResult | null>("danmaku_source_fetch", { id, ep }),
+  /** Fetch a SubtitleCat page/file via backend; returns base64 bytes. */
+  subtitleFetch: (url: string) => invoke<string>("subtitle_fetch", { url }),
+  webdavTest: (url: string, username: string, password: string) =>
+    invoke<void>("webdav_test", { url, username, password }),
+  webdavGet: (url: string, username: string, password: string) =>
+    invoke<WebDavGetResult>("webdav_get", { url, username, password }),
+  webdavPut: (url: string, username: string, password: string, body: string, ifMatch: string | null) =>
+    invoke<WebDavPutResult>("webdav_put", { url, username, password, body, ifMatch }),
+  webdavMkcol: (url: string, username: string, password: string) =>
+    invoke<void>("webdav_mkcol", { url, username, password }),
 };
+
+export type WebDavGetResult = { found: boolean; etag: string | null; body: string };
+export type WebDavPutResult = { etag: string | null };
 
 export type NativeQrScanResult = {
   outcome: "ok" | "cancelled" | "unavailable" | "busy" | "error";
@@ -778,6 +798,27 @@ export type DesktopUpdateCapability = { kind: "nsis" | "app" | "deb" | "rpm" } |
 export type DesktopUpdateProgress = {
   phase: "connecting" | "downloading" | "verifying" | "installing" | "ready";
   percent: number | null;
+};
+
+export type DualReleaseInfo = {
+  repo: string;
+  latest?: string;
+  tag?: string;
+  has_update?: boolean;
+  url?: string;
+  name?: string;
+  published_at?: string;
+  notes?: string;
+  apk_asset?: UpdateAsset | null;
+  portable_asset?: UpdateAsset | null;
+  /** 后端 i18n 错误信封，展示前经 formatUserError 解码 */
+  error?: string;
+};
+
+export type DualUpdateInfo = {
+  current: string;
+  fork: DualReleaseInfo;
+  upstream: DualReleaseInfo;
 };
 
 export type UpdateInfo = {
@@ -1040,6 +1081,18 @@ export type SourceStateSnapshot = {
   activeSourceId: string | null;
   allowUntrusted: boolean;
   sources: InstalledSourceSummary[];
+};
+
+export type SourceBackupExport = {
+  filename: string;
+  path: string | null;
+  /** Empty when native share/reveal already handled the file on disk. */
+  content: string;
+  sourceCount: number;
+  activeSourceId: string | null;
+  nativeOpened: boolean;
+  nativeOutcome: string | null;
+  nativeError: string | null;
 };
 
 export function hasBrowsableSourceOrigin(origins: readonly string[] | null | undefined): boolean {

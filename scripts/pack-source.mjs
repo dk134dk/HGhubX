@@ -93,6 +93,7 @@ function parseArgs(argv) {
     if (a === "--help" || a === "-h") args.help = true;
     else if (a === "--print-code") args.printCode = true;
     else if (a === "--check") args.check = true;
+    else if (a === "--allow-http") process.env.HG_ALLOW_HTTP_ORIGINS = "1";
     else if (["--out-dir", "--key-file", "--key-id", "--check-package"].includes(a)) {
       const field = { "--out-dir": "outDir", "--key-file": "keyFile", "--key-id": "keyId", "--check-package": "packageFile" }[a];
       const value = argv[++i];
@@ -186,7 +187,7 @@ function main(argv) {
   if (args.help) {
     console.log("用法：node scripts/pack-source.mjs <源目录> --check");
     console.log("      node scripts/pack-source.mjs --check-package <包.json>");
-    console.log("      node scripts/pack-source.mjs <源目录> [--out-dir <目录>] [--key-file <PEM>] [--key-id <ID>] [--print-code]");
+    console.log("      node scripts/pack-source.mjs <源目录> [--out-dir <目录>] [--key-file <PEM>] [--key-id <ID>] [--print-code] [--allow-http]");
     return;
   }
   const input = args.packageFile ? readJson(args.packageFile, "视频源包", MAX_INPUT_BYTES) : null;

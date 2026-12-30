@@ -217,9 +217,9 @@ pub struct FullExport {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeExportResult {
-    opened: bool,
-    outcome: String,
-    detail: Option<String>,
+    pub(crate) opened: bool,
+    pub(crate) outcome: String,
+    pub(crate) detail: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1042,7 +1042,7 @@ fn export_filename() -> String {
     }
 }
 
-fn write_export_file(
+pub(crate) fn write_export_file(
     app: &tauri::AppHandle,
     dir: &Path,
     filename: &str,
@@ -1101,7 +1101,7 @@ fn prune_old_exports(dir: &Path, keep: &Path, max_files: usize) {
     }
 }
 
-async fn reveal_or_open_export(
+pub(crate) async fn reveal_or_open_export(
     app: &tauri::AppHandle,
     path: &Path,
     filename: &str,

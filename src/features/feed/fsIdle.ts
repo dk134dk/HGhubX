@@ -58,6 +58,11 @@ export function useFsIdle(
     }, options.current.delaySecs * 1000);
   }, [isDesktop, rootRef, stop]);
   const wake = useCallback(() => { setIdle(false); arm(); }, [arm]);
+  // Gesture activity (double-tap seek, scrub, brightness/volume) must not
+  // reveal hidden controls: only restart the hide timer while visible.
+  const poke = useCallback(() => {
+    if (phaseRef.current === "visible") arm();
+  }, [arm]);
   const onPointerMove = useCallback(() => {
     if (!isDesktop) return;
     const now = performance.now();
@@ -72,13 +77,20 @@ export function useFsIdle(
   }, [arm, stop, delaySecs, enabled, fs]);
 
   const activity: DOMAttributes<HTMLDivElement> = {
-    onFocusCapture: arm,
+    onFocusCapture: () => { if (isDesktop || phaseRef.current === "visible") arm(); },
     onBlurCapture: arm,
     onPointerMove: isDesktop ? onPointerMove : undefined,
     onWheelCapture: arm,
     onPointerDownCapture(event) {
       const surface = event.target instanceof Element && !!event.target.closest("[data-playback-surface]");
-      if (!isDesktop && surface) return; // The gesture handler must first see the idle state.
+      if (!isDesktop) {
+        // Mobile: pointerdown must never reveal hidden controls (brightness/
+        // volume/seek gestures start with pointerdown on any layer, not just
+        // the playback surface). Only restart the hide timer while visible;
+        // single-tap reveal is handled by the gesture handler.
+        if (phaseRef.current === "visible") arm();
+        return;
+      }
       consumeSurfaceClick.current = isDesktop && phase === "hidden" && surface;
       arm();
     },
@@ -96,5 +108,5 @@ export function useFsIdle(
     "data-idle-controls": phase,
     style: { "--idle-controls-opacity": fadeOpacity } as CSSProperties,
   };
-  return { idle, setIdle, wake, arm, phase, fadeOpacity, stageProps };
+  return { idle, setIdle, wake, arm, poke, phase, fadeOpacity, stageProps };
 }

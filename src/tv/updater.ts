@@ -265,4 +265,5 @@ export function resetCachedTvUpdate(): void {
 }
 
 export const useTvUpdater = () => useSyncExternalStore(subscribe, () => state);
-export const useTvHasUpdate = () => useSyncExternalStore(subscribe, () => Boolean(state.info?.has_update));
+// Fork: no automatic update dot; manual check in TV Settings still works.
+export const useTvHasUpdate = () => false;

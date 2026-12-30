@@ -18,8 +18,7 @@ import { focusContent, registerRemoteInterceptor, rememberFocus, restoreFocus, s
 import { indexMetadata, setCatalogPaused } from "./search/catalog";
 import { saveContent, type TvCrossSourceLibraryEntry } from "./library";
 import { setPlaybackPreferences, usePlaybackPreferences } from "./preferences";
-import { checkTvUpdate, useTvHasUpdate } from "./updater";
-import { watchUpdateChecks } from "../shared/lib/updateSchedule";
+import { useTvHasUpdate } from "./updater";
 import HomePage from "./HomePage";
 import BrowsePage from "./BrowsePage";
 import SearchPage from "./SearchPage";
@@ -321,10 +320,6 @@ export default function TvApp(){
   const page=current?`${current.kind}:${contentKey(current.content)}`:tab;
   const searchActive=!needsSource&&!current&&tab==="search";
   useEffect(()=>{setCatalogPaused(!searchActive);return()=>setCatalogPaused(true);},[searchActive]);
-  const updateReady=tv.ready&&sourceState!==null;
-  useEffect(()=>{
-    if(updateReady)return watchUpdateChecks(()=>checkTvUpdate(false));
-  },[updateReady]);
   const bootScrollResetDone=useRef(false);
   useEffect(()=>{
     if(bootScrollResetDone.current||!tv.ready||sourceState===null)return;

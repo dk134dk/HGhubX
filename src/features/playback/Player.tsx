@@ -3,7 +3,7 @@ import { Button, Input } from "../../shared/ui/ios/controls";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { fmtTime, isMobile } from "../../shared/api/api";
-import type { EnhanceStrength } from "../../shared/model/store";
+import { usePreferences, type EnhanceStrength } from "../../shared/model/store";
 import { BufferingIndicator } from "./BufferingIndicator";
 import { createPlaybackClock, type PlaybackClock } from "./playbackClock";
 import { useSeekInput } from "./useSeekInput";
@@ -17,7 +17,10 @@ import { nextQuickRate, stepPlaybackRate } from "./playbackRates";
 import { isManualPipSupported, toggleUniversalPip } from "./pip";
 import { exitDesktopMiniPip, isDesktopMiniPipActive } from "../../shared/model/desktopMiniPip";
 import "../../styles/post-player.css";
-import { ICompress, IExpand, ILockF, IPauseF, IPip, IPlayF, IVol, IVolMute } from "../../shared/ui/icons";
+import { ICaption, ICompress, IExpand, ILockF, IPauseF, IPip, IPlayF, IVol, IVolMute } from "../../shared/ui/icons";
+import { SubtitleOverlay } from "../subtitle/SubtitleOverlay";
+import { SubtitlePanel } from "../subtitle/SubtitlePanel";
+import { useSubtitleSession } from "../subtitle/useSubtitleSession";
 import { ErrorRecoveryActions } from "../../shared/ui/ErrorRecoveryActions";
 import { tr } from "../../shared/i18n";
 
@@ -98,7 +101,7 @@ function InlineSeekRow({
             <strong>{fmtTime(seek.time)}</strong><span> / {fmtTime(duration)}</span>
           </span>
         )}
-        <Input aria-label={tr("player.playbackProgress")} type="range" {...seek.inputProps}
+        <Input aria-label={tr("player.playbackProgress")} type="range" data-seek-input {...seek.inputProps}
           className="hg-range" style={{ ...seek.inputProps.style, "--fill": `${pct}%` } as React.CSSProperties} />
       </div>
       <span className="post-player-time">{fmtTime(seek.time)} / {fmtTime(duration)}</span>
@@ -153,6 +156,13 @@ export default function Player({
   useEffect(() => clearWaitingTimer, []);
   const playbackClock = useMemo(() => createPlaybackClock(), []);
   const [duration, setDuration] = useState(0);
+  const [subtitleOpen, setSubtitleOpen] = useState(false);
+  const subtitle = useSubtitleSession({
+    scopeKey: `${scopeKey ?? ""}:${src}`,
+    title: `${mediaMeta?.title ?? ""} ${(() => { try { return decodeURIComponent(src); } catch { return src; } })()}`,
+    duration,
+    autoSearch: active,
+  });
   const [scrubbing, setScrubbing] = useState(false);
   const [controlsHidden, setControlsHidden] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -225,20 +235,21 @@ export default function Player({
     applyRate(nextQuickRate(rate));
   };
 
-  useEffect(() => {
-    if (!active || !onToggleMute) return undefined;
-    const onMiniMute = (e: Event) => {
-      const video = videoRef.current;
-      if (!video || getActivePlaybackControlsSnapshot().video !== video) return;
-      e.preventDefault();
-      onToggleMute();
-    };
-    window.addEventListener("hg:mini-pip-toggle-mute", onMiniMute);
-    return () => window.removeEventListener("hg:mini-pip-toggle-mute", onMiniMute);
-  }, [active, onToggleMute]);
+const { keyboardSeekSecs } = usePreferences();
+useEffect(() => {
+  if (!active || !onToggleMute) return undefined;
+  const onMiniMute = (e: Event) => {
+    const video = videoRef.current;
+    if (!video || getActivePlaybackControlsSnapshot().video !== video) return;
+    e.preventDefault();
+    onToggleMute();
+  };
+  window.addEventListener("hg:mini-pip-toggle-mute", onMiniMute);
+  return () => window.removeEventListener("hg:mini-pip-toggle-mute", onMiniMute);
+}, [active, onToggleMute]);
 
-  const shortcutState = useRef({ rate, applyRate, duration, onToggleMute, toggleFull: handleToggleFull, togglePip: handleTogglePip, pipSupported });
-  shortcutState.current = { rate, applyRate, duration, onToggleMute, toggleFull: handleToggleFull, togglePip: handleTogglePip, pipSupported };
+  const shortcutState = useRef({ rate, applyRate, duration, onToggleMute, toggleFull: handleToggleFull, togglePip: handleTogglePip, pipSupported, keyboardSeekSecs });
+  shortcutState.current = { rate, applyRate, duration, onToggleMute, toggleFull: handleToggleFull, togglePip: handleTogglePip, pipSupported, keyboardSeekSecs };
   useEffect(() => {
     if (!active || controlsLocked) return undefined;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -246,15 +257,16 @@ export default function Player({
       const root = wrapRef.current;
       if (!root || root.closest("[inert]")) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT"
+      const onSeekInput = target?.tagName === "INPUT" && target.getAttribute("type") === "range" && target.hasAttribute("data-seek-input");
+      if (!onSeekInput && target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT"
         || target.isContentEditable || target.closest('[contenteditable=""], [contenteditable="true"], [role="dialog"], [role="menu"]'))) {
         return;
       }
-      const { rate: curRate, applyRate: updateRate, duration: curDur, onToggleMute: muteCb, toggleFull: fullCb, togglePip: pipCb, pipSupported: canPip } = shortcutState.current;
+      const { rate: curRate, applyRate: updateRate, duration: curDur, onToggleMute: muteCb, toggleFull: fullCb, togglePip: pipCb, pipSupported: canPip, keyboardSeekSecs: seekStep } = shortcutState.current;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         if (target?.closest?.('[role="slider"]')) return;
         e.preventDefault();
-        const delta = e.key === "ArrowLeft" ? -5 : 5;
+        const delta = e.key === "ArrowLeft" ? -seekStep : seekStep;
         const video = videoRef.current;
         const curTime = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
         const dur = curDur > 0 ? curDur : (video?.duration && Number.isFinite(video.duration) ? video.duration : 0);
@@ -287,6 +299,7 @@ export default function Player({
           }
           break;
         case "f":
+        case "enter":
           e.preventDefault();
           fullCb();
           break;
@@ -334,6 +347,11 @@ export default function Player({
         data-playing={playing} data-fullscreen={full} data-fullscreen-fallback={fallback} data-scrubbing={scrubbing || undefined} data-controls-hidden={hideInlineControls || undefined}
         onPointerEnter={() => setHovered(true)}
         onPointerLeave={() => setHovered(false)}
+        onDoubleClick={(e) => {
+          if (isMobile || controlsLocked) return;
+          if ((e.target as HTMLElement).closest('button, input, select, textarea, a[href], [role="button"], [role="slider"], [role="menu"], [role="dialog"]')) return;
+          toggleFull();
+        }}
         onFocus={() => setFocusWithin(true)}
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusWithin(false); }}>
         <div className="absolute inset-0" inert={controlsLocked}>
@@ -421,6 +439,10 @@ export default function Player({
                 <TrackMenu key={src} video={surfaceRef} />
                 <Button onClick={cycleRate} aria-label={tr("player.playbackSpeedX", rate)} className="text-[12px] font-bold text-white/85 pressable tabular-nums">{rate}x</Button>
                 <VideoFitButton inline fit={videoFit} onChange={setVideoFit} />
+                <Button onClick={() => setSubtitleOpen(true)} aria-label={tr("subtitle.title")} title={tr("subtitle.title")}
+                  aria-pressed={subtitle.enabled && subtitle.cues.length > 0} className="pressable">
+                  <ICaption size={16} />
+                </Button>
                 {pipSupported && (
                   <Button onClick={handleTogglePip} aria-label={tr("player.pip")} title={tr("player.pip")} className="pressable">
                     <IPip size={16} />
@@ -433,6 +455,10 @@ export default function Player({
             </div>
           )}
         </div>
+        {active && <SubtitleOverlay clock={playbackClock} session={subtitle} />}
+        {subtitleOpen && (
+          <SubtitlePanel open={active && subtitleOpen} onClose={() => setSubtitleOpen(false)} session={subtitle} />
+        )}
         {controlsLocked && <PlaybackLock active={active} immersive={full} onUnlock={() => setControlsLocked(false)} />}
       </div>, host)}
     </div>
