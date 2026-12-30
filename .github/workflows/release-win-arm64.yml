@@ -119,6 +119,8 @@ jobs:
           $portable = "artifacts/portable-staging"
           if (Test-Path $portable) { Remove-Item -Recurse -Force $portable }
           New-Item -ItemType Directory -Force "$portable/lib" | Out-Null
+          New-Item -ItemType Directory -Force "$portable/data" | Out-Null
+          New-Item -ItemType File -Force "$portable/data/.keep" | Out-Null
           Copy-Item $bin "$portable/HGhubX.exe"
           Copy-Item "src-tauri/target/bundled-libmpv/windows/libmpv-2.dll" "$portable/lib/libmpv-2.dll"
           Copy-Item "src-tauri/target/bundled-libmpv/windows/LIBMPV-LGPL-NOTICE.txt" "$portable/lib/LIBMPV-LGPL-NOTICE.txt"
