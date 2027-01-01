@@ -2314,7 +2314,6 @@
     "subtitle.delayReset": "Reset",
     "subtitle.deleteFont": "Delete font {0}",
     "subtitle.downloads": "{0} downloads",
-    "subtitle.enable": "Show subtitles",
     "subtitle.font": "Font",
     "subtitle.fontImportFailed": "Font import failed; the file may be damaged or unsupported",
     "subtitle.fontSize": "Font size",

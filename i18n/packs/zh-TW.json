@@ -2314,7 +2314,6 @@
     "subtitle.delayReset": "重設",
     "subtitle.deleteFont": "刪除字體 {0}",
     "subtitle.downloads": "下載 {0}",
-    "subtitle.enable": "顯示字幕",
     "subtitle.font": "字體",
     "subtitle.fontImportFailed": "字體匯入失敗，檔案可能損壞或格式不支援",
     "subtitle.fontSize": "字號",
