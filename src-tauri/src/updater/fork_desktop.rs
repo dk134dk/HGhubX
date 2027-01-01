@@ -97,7 +97,7 @@ fn extract_whitelist(zip_path: &Path, out_dir: &Path) -> Result<(PathBuf, Option
     let mut notice_out: Option<PathBuf> = None;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|_| invalid())?;
-        let name = entry.name().replace('\\', "/");
+        let name = entry.name().map_err(|_| invalid())?.replace('\\', "/");
         let lower = name.to_ascii_lowercase();
         let target = if lower == "hghubx.exe" {
             &mut exe_out
