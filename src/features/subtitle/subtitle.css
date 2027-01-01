@@ -16,46 +16,67 @@
   border-radius: 6px;
   word-break: break-word;
 }
-/* Compact grouped panel, matching native settings surfaces. */
-.subtitle-panel { display: flex; flex-direction: column; gap: 10px; padding: 2px 14px 16px; overflow-y: auto; font-size: 13px; }
-.subtitle-panel-section {
-  display: flex; flex-direction: column; gap: 6px;
-  padding: 10px 12px; border-radius: var(--r-md, 16px);
-  background: var(--p-s1, rgba(127,127,127,.12));
+/* Hills-inspired translucent side panel over the playing video. */
+.subtitle-overlay .ios-dialog {
+  background: rgba(20,20,25,.72); border: 1px solid rgba(255,255,255,.10);
+  box-shadow: 0 16px 44px rgb(0 0 0 / .45); color: #f2f4f8;
+  -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
 }
-.subtitle-panel-title { font-size: 12px; font-weight: 600; color: var(--p-dim, inherit); opacity: .8; }
-.subtitle-code-row { display: flex; gap: 6px; align-items: center; }
+.subtitle-overlay .ios-dialog-header { border-bottom-color: rgba(255,255,255,.10); }
+.subtitle-overlay .ios-dialog-header-title { color: #f2f4f8; font-size: 16px; }
+.subtitle-panel { display: flex; flex-direction: column; gap: 14px; padding: 12px 16px 18px; overflow-y: auto; font-size: 14px; color: #f2f4f8; }
+.subtitle-panel-section { display: flex; flex-direction: column; gap: 8px; }
+.subtitle-panel-title { font-size: 13px; font-weight: 700; color: rgba(255,255,255,.78); letter-spacing: .02em; }
+.subtitle-code-row { display: flex; gap: 8px; align-items: center; }
 .subtitle-code-input.ios-input {
-  min-height: 36px; height: 36px; padding: 0 10px;
-  border-radius: 10px; font-size: 13px; line-height: 1.4;
+  min-height: 36px; height: 36px; padding: 0 12px; border-radius: 10px; font-size: 13px; line-height: 1.4;
+  background: rgba(255,255,255,.10); color: #f2f4f8; border-color: rgba(255,255,255,.16);
 }
-.subtitle-small-btn.ios-button { min-height: 32px; padding: 4px 10px; font-size: 12px; border-radius: 10px; }
+.subtitle-small-btn.ios-button { min-height: 32px; padding: 4px 12px; font-size: 12px; border-radius: 10px; background: rgba(255,255,255,.10); color: rgba(255,255,255,.92); }
+.subtitle-small-btn.ios-button:hover:not(:disabled) { background: rgba(255,255,255,.18); color: #fff; }
 .subtitle-candidate {
-  display: flex; align-items: center; gap: 6px; width: 100%;
-  min-height: 0; padding: 7px 10px; border-radius: 10px; text-align: left;
-  background: var(--s2, rgba(127,127,127,.14)); font-size: 13px;
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  min-height: 44px; padding: 8px 10px; border-radius: 12px; text-align: left;
+  background: transparent; color: #e6ebf2; font-size: 14px;
 }
-.subtitle-candidate.is-active { outline: 2px solid var(--accent, #0a84ff); }
-.subtitle-candidate-meta { display: block; font-size: 11px; opacity: .65; }
-.subtitle-chip-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.subtitle-chip {
-  min-height: 30px; padding: 4px 10px; border-radius: 999px; font-size: 12px;
-  background: var(--s2, rgba(127,127,127,.14)); max-width: 100%;
+.subtitle-candidate:hover:not(:disabled) { background: rgba(255,255,255,.10); color: #fff; }
+.subtitle-candidate.is-active { background: rgba(168,184,255,.16); color: #c3cfff; outline: none; }
+.subtitle-candidate-meta { display: block; margin-top: 2px; font-size: 11px; color: rgba(255,255,255,.55); }
+.subtitle-radio {
+  flex: none; width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.55); position: relative;
 }
-.subtitle-chip.is-active { outline: 2px solid var(--accent, #0a84ff); }
-.subtitle-row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
-.subtitle-row-label { flex: 0 0 76px; min-width: 0; font-size: 13px; }
+.subtitle-radio-row.is-active .subtitle-radio { border-color: #c3cfff; }
+.subtitle-radio-row.is-active .subtitle-radio::after {
+  content: ""; position: absolute; inset: 3px; border-radius: 50%; background: #c3cfff;
+}
+.subtitle-add-icon { flex: none; width: 18px; text-align: center; font-size: 20px; line-height: 1; color: rgba(255,255,255,.8); }
+.subtitle-row { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.subtitle-row-label { flex: 0 0 auto; min-width: 0; font-size: 14px; color: #e6ebf2; }
 .subtitle-row-grow { flex: 1; }
-.subtitle-row .ios-range { flex: 1; min-width: 0; height: 20px; }
-.subtitle-row .tabular-nums { font-size: 12px; }
+.subtitle-delay-value { min-width: 52px; text-align: center; font-size: 14px; }
+.subtitle-step-btn.ios-button {
+  width: 34px; height: 34px; min-height: 34px; padding: 0; border-radius: 50%;
+  background: rgba(255,255,255,.10); color: #fff; font-size: 18px;
+}
+.subtitle-font-select {
+  flex: 1; min-width: 0; height: 38px; padding: 0 10px; border-radius: 10px;
+  background: rgba(40,42,52,.85); color: #f2f4f8; border: 1px solid rgba(255,255,255,.14); font-size: 13px;
+}
+/* Sliders: label on its own line, slider (~75%) + value below (Hills style). */
+.subtitle-slider-block { display: grid; grid-template-columns: minmax(0,1fr) 48px; column-gap: 12px; row-gap: 2px; align-items: center; padding: 4px 0; }
+.subtitle-slider-block .subtitle-row-label { grid-column: 1 / -1; }
+.subtitle-slider-block .ios-range { width: 100%; min-width: 0; height: 24px; }
+.subtitle-slider-block .tabular-nums { font-size: 13px; color: rgba(255,255,255,.85); }
+.subtitle-row .tabular-nums { font-size: 13px; color: rgba(255,255,255,.85); }
 .subtitle-preview {
-  border-radius: 10px; padding: 10px 8px; text-align: center;
-  background: linear-gradient(135deg, #2b3a55, #141a26);
+  border-radius: 12px; padding: 10px; text-align: center;
+  background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.08);
 }
 .subtitle-color-swatch {
   width: 24px; height: 24px; min-height: 24px; padding: 0;
-  border-radius: 50%; border: 2px solid rgba(127,127,127,.4);
+  border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
 }
-.subtitle-color-swatch.is-active { outline: 2px solid var(--accent, #0a84ff); outline-offset: 2px; }
-.subtitle-error { font-size: 12px; color: #ff6961; }
-.subtitle-hint { font-size: 11px; opacity: .65; }
+.subtitle-color-swatch.is-active { outline: 2px solid #c3cfff; outline-offset: 2px; }
+.subtitle-error { font-size: 12px; color: #ff8f8f; }
+.subtitle-hint { font-size: 11px; color: rgba(255,255,255,.58); }
