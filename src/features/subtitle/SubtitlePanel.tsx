@@ -94,7 +94,7 @@ export function SubtitlePanel({
       <DialogHeader title={tr("subtitle.title")} onClose={onClose} />
       <div className="subtitle-panel">
         <div className="subtitle-row">
-          <span className="subtitle-row-label">{tr("subtitle.enable")}</span>
+          <span className="subtitle-row-label subtitle-row-grow">{tr("subtitle.enable")}</span>
           <Toggle on={session.enabled && session.cues.length > 0} onChange={session.setEnabled} label={tr("subtitle.enable")} />
         </div>
         {session.source && (
@@ -106,6 +106,16 @@ export function SubtitlePanel({
         )}
 
         <div className="subtitle-panel-section">
+          <div className="subtitle-panel-title">{tr("subtitle.delay")}</div>
+          <div className="subtitle-row">
+            <Button type="button" className="subtitle-small-btn pressable" onClick={() => session.setDelay(session.delay - 0.5)} aria-label={tr("subtitle.delayMinus")}>−0.5s</Button>
+            <span className="flex-1 text-center tabular-nums">{session.delay > 0 ? "+" : ""}{session.delay.toFixed(1)}s</span>
+            <Button type="button" className="subtitle-small-btn pressable" onClick={() => session.setDelay(session.delay + 0.5)} aria-label={tr("subtitle.delayPlus")}>+0.5s</Button>
+            <Button type="button" className="subtitle-small-btn pressable" onClick={() => session.setDelay(0)}>{tr("subtitle.delayReset")}</Button>
+          </div>
+        </div>
+
+        <div className="subtitle-panel-section">
           <div className="subtitle-panel-title">{tr("subtitle.online")}</div>
           <div className="subtitle-code-row">
             <Input
@@ -113,14 +123,14 @@ export function SubtitlePanel({
               onChange={(e) => setCodeDraft(e.target.value)}
               placeholder={tr("subtitle.codePlaceholder")}
               aria-label={tr("subtitle.code")}
-              className="flex-1 min-w-0"
+              className="subtitle-code-input flex-1 min-w-0"
             />
             <Button
               type="button"
               variant="primary"
               disabled={session.searching || !codeDraft.trim()}
               onClick={() => void session.searchOnline(codeDraft)}
-              className="min-h-10 px-4 text-[13px] font-semibold shrink-0"
+              className="subtitle-small-btn shrink-0"
             >
               {session.searching ? tr("subtitle.searching") : tr("subtitle.search")}
             </Button>
@@ -135,7 +145,7 @@ export function SubtitlePanel({
               onClick={() => void session.selectCandidate(c)}
             >
               <span className="flex-1 min-w-0">
-                <span className="block truncate text-[14px]">{c.title}</span>
+                <span className="block truncate text-[13px]">{c.title}</span>
                 <span className="subtitle-candidate-meta">
                   {c.language === "zh-TW" ? tr("subtitle.traditional") : tr("subtitle.simplified")}{c.original ? ` · ${tr("subtitle.original")}` : c.machineTranslated ? ` · ${tr("subtitle.machineTranslated")}` : ""}
                   {c.downloads > 0 ? ` · ${tr("subtitle.downloads", c.downloads)}` : ""}
@@ -168,25 +178,15 @@ export function SubtitlePanel({
         </div>
 
         <div className="subtitle-panel-section">
-          <div className="subtitle-panel-title">{tr("subtitle.delay")}</div>
-          <div className="subtitle-row">
-            <Button type="button" className="pressable px-3 py-2" onClick={() => session.setDelay(session.delay - 0.5)} aria-label={tr("subtitle.delayMinus")}>−0.5s</Button>
-            <span className="flex-1 text-center tabular-nums">{session.delay > 0 ? "+" : ""}{session.delay.toFixed(1)}s</span>
-            <Button type="button" className="pressable px-3 py-2" onClick={() => session.setDelay(session.delay + 0.5)} aria-label={tr("subtitle.delayPlus")}>+0.5s</Button>
-            <Button type="button" className="pressable px-3 py-2" onClick={() => session.setDelay(0)}>{tr("subtitle.delayReset")}</Button>
-          </div>
-        </div>
-
-        <div className="subtitle-panel-section">
           <div className="subtitle-panel-title">{tr("subtitle.style")}</div>
           <div className="subtitle-preview">
-            <span className="subtitle-overlay-text" style={{ ...subtitleTextStyle(style, fontFamily), fontSize: Math.min(style.fontSize, 26) }}>
+            <span className="subtitle-overlay-text" style={{ ...subtitleTextStyle(style, fontFamily), fontSize: Math.min(style.fontSize, 20) }}>
               {tr("subtitle.previewText")}
             </span>
           </div>
           <div className="subtitle-row">
             <span className="subtitle-row-label">{tr("subtitle.font")}</span>
-            <Button type="button" className="pressable px-3 py-2" onClick={() => fontInputRef.current?.click()}>
+            <Button type="button" className="subtitle-small-btn pressable" onClick={() => fontInputRef.current?.click()}>
               {tr("subtitle.importFont")}
             </Button>
             <input
@@ -198,27 +198,27 @@ export function SubtitlePanel({
               onChange={(e) => { void onPickFont(e.target.files?.[0]); e.target.value = ""; }}
             />
           </div>
-          <div className="subtitle-code-row" role="group" aria-label={tr("subtitle.font")}>
+          <div className="subtitle-chip-row" role="group" aria-label={tr("subtitle.font")}>
             <Button
               type="button"
-              className={`subtitle-candidate pressable${style.fontId === "" ? " is-active" : ""}`}
+              className={`subtitle-chip pressable${style.fontId === "" ? " is-active" : ""}`}
               onClick={() => setSubtitleStyle({ fontId: "" })}
             >
               {tr("subtitle.systemFont")}
             </Button>
           </div>
           {fonts.map((font) => (
-            <div key={font.id} className="subtitle-code-row">
+            <div key={font.id} className="subtitle-chip-row">
               <Button
                 type="button"
-                className={`subtitle-candidate pressable flex-1${style.fontId === font.id ? " is-active" : ""}`}
+                className={`subtitle-chip pressable${style.fontId === font.id ? " is-active" : ""}`}
                 onClick={() => setSubtitleStyle({ fontId: font.id })}
               >
                 <span className="truncate">{font.name}</span>
               </Button>
               <Button
                 type="button"
-                className="pressable px-3 py-2"
+                className="subtitle-small-btn pressable"
                 aria-label={tr("subtitle.deleteFont", font.name)}
                 onClick={() => { void deleteImportedFont(font.id).then(async () => setFonts(await listImportedFonts())); }}
               >
@@ -263,7 +263,7 @@ export function SubtitlePanel({
             <span className="tabular-nums w-8 text-right">{style.outlineWidth}</span>
           </label>
           <div className="subtitle-row">
-            <span className="subtitle-row-label">{tr("subtitle.background")}</span>
+            <span className="subtitle-row-label subtitle-row-grow">{tr("subtitle.background")}</span>
             <Toggle on={style.background} onChange={(on) => setSubtitleStyle({ background: on })} label={tr("subtitle.background")} />
           </div>
           {style.background && (
@@ -282,7 +282,7 @@ export function SubtitlePanel({
             <span className="tabular-nums w-8 text-right">{style.bottomOffset}</span>
           </label>
           <div className="subtitle-row">
-            <span className="subtitle-row-label">{tr("subtitle.bold")}</span>
+            <span className="subtitle-row-label subtitle-row-grow">{tr("subtitle.bold")}</span>
             <Toggle on={style.bold} onChange={(on) => setSubtitleStyle({ bold: on })} label={tr("subtitle.bold")} />
           </div>
         </div>
