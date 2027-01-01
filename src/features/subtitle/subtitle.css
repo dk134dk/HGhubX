@@ -17,14 +17,15 @@
   word-break: break-word;
 }
 /* Hills-inspired translucent side panel over the playing video. */
-.subtitle-overlay .ios-dialog {
+.subtitle-panel-overlay .ios-dialog {
   background: rgba(20,20,25,.72); border: 1px solid rgba(255,255,255,.10);
   box-shadow: 0 16px 44px rgb(0 0 0 / .45); color: #f2f4f8;
   -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
 }
-.subtitle-overlay .ios-dialog-header { border-bottom-color: rgba(255,255,255,.10); }
-.subtitle-overlay .ios-dialog-header-title { color: #f2f4f8; font-size: 16px; }
-.subtitle-panel { display: flex; flex-direction: column; gap: 14px; padding: 12px 16px 18px; overflow-y: auto; font-size: 14px; color: #f2f4f8; }
+.subtitle-panel-overlay .ios-dialog-header { border-bottom-color: rgba(255,255,255,.10); }
+.subtitle-panel-overlay .ios-dialog-header-title { color: #f2f4f8; font-size: 16px; }
+.subtitle-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 14px; padding: 12px 16px 18px; overflow-y: auto; overscroll-behavior: contain; font-size: 14px; color: #f2f4f8; }
+.subtitle-panel > * { flex: none; }
 .subtitle-panel-section { display: flex; flex-direction: column; gap: 8px; }
 .subtitle-panel-title { font-size: 13px; font-weight: 700; color: rgba(255,255,255,.78); letter-spacing: .02em; }
 .subtitle-code-row { display: flex; gap: 8px; align-items: center; }

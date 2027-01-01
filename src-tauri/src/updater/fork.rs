@@ -12,11 +12,11 @@ use super::{
 use serde_json::{json, Value};
 use std::time::Duration;
 
-const FORK_REPO: &str = "dk134dk/HGhubX";
+pub(crate) const FORK_REPO: &str = "dk134dk/HGhubX";
 
 /// 解析 `X.Y.Z` / `X.Y.Z-dk.N`（可带 `v` 前缀与 `+build`）为可比较元组。
 /// 无 dk 后缀视为 dk.0；其它预发布后缀不认（返回 None）。
-fn parse_fork_version(raw: &str) -> Option<(u64, u64, u64, u64)> {
+pub(crate) fn parse_fork_version(raw: &str) -> Option<(u64, u64, u64, u64)> {
     let text = raw.trim().trim_start_matches(['v', 'V']);
     let (core, _build) = match text.split_once('+') {
         Some((core, build)) => (core, Some(build)),
@@ -43,14 +43,14 @@ fn parse_fork_version(raw: &str) -> Option<(u64, u64, u64, u64)> {
 }
 
 /// 自己仓库 Release tag 必须是 `vX.Y.Z-dk.N` 形状。
-fn parse_dk_tag(tag: &str) -> Option<(u64, u64, u64, u64)> {
+pub(crate) fn parse_dk_tag(tag: &str) -> Option<(u64, u64, u64, u64)> {
     if !tag.starts_with('v') || !tag.contains("-dk.") {
         return None;
     }
     parse_fork_version(tag)
 }
 
-fn format_fork_version(v: (u64, u64, u64, u64)) -> String {
+pub(crate) fn format_fork_version(v: (u64, u64, u64, u64)) -> String {
     if v.3 == 0 {
         format!("{}.{}.{}", v.0, v.1, v.2)
     } else {
@@ -58,7 +58,7 @@ fn format_fork_version(v: (u64, u64, u64, u64)) -> String {
     }
 }
 
-async fn fetch_github_json(url: &str) -> Result<Value, String> {
+pub(crate) async fn fetch_github_json(url: &str) -> Result<Value, String> {
     let resp = get_with_doh_fallback(
         url,
         Duration::from_secs(12),
@@ -76,7 +76,7 @@ async fn fetch_github_json(url: &str) -> Result<Value, String> {
 }
 
 /// 在 release 资产里找 canonical URL 严格匹配 `repo` 的资产。
-fn canonical_asset<'a>(
+pub(crate) fn canonical_asset<'a>(
     release: &'a Value,
     repo: &str,
     tag: &str,
@@ -387,6 +387,44 @@ pub async fn download_fork_android_update(
 pub fn cancel_fork_android_update() {
     #[cfg(target_os = "android")]
     android_download::cancel();
+}
+
+/// Windows 便携版应用内更新：下载 portable zip 并替换 exe/dll（旧文件留 .bak）。
+#[tauri::command]
+pub async fn download_fork_desktop_update(
+    app: tauri::AppHandle,
+    expected_tag: String,
+    on_progress: tauri::ipc::Channel<Value>,
+) -> Result<Value, String> {
+    #[cfg(target_os = "windows")]
+    {
+        super::fork_desktop::download_and_install(&app, &expected_tag, on_progress).await
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, expected_tag, on_progress);
+        Err(crate::i18n_err::key("error.updateInstallMethodUnsupported"))
+    }
+}
+
+#[tauri::command]
+pub fn cancel_fork_desktop_update() {
+    #[cfg(target_os = "windows")]
+    super::fork_desktop::cancel();
+}
+
+/// 更新替换完成后重启到新 exe。
+#[tauri::command]
+pub fn restart_fork_desktop(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        super::fork_desktop::restart(&app)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        Err(crate::i18n_err::key("error.updateInstallMethodUnsupported"))
+    }
 }
 
 #[cfg(test)]

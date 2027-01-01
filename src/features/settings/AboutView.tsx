@@ -80,6 +80,7 @@ export default function AboutView({
   const [dual, setDual] = useState<DualUpdateInfo | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadPct, setDownloadPct] = useState<number | null>(null);
+  const [desktopInstalled, setDesktopInstalled] = useState(false);
   const [checking, setChecking] = useState(false);
   const checkingRef = useRef(false);
   const subpageRef = useRef<HTMLDivElement>(null);
@@ -174,6 +175,32 @@ export default function AboutView({
     }
   };
 
+  const installForkDesktop = async (fork: DualReleaseInfo) => {
+    if (!fork.tag || downloading) return;
+    setDownloading(true);
+    setDownloadPct(null);
+    try {
+      const onProgress = new Channel<{ phase: string; percent: number | null }>((event) => {
+        setDownloadPct(event.percent);
+      });
+      const result = await api.downloadForkDesktopUpdate(fork.tag, onProgress);
+      if (!result.ok) throw new Error("update not ready");
+      setDesktopInstalled(true);
+      toast(tr("update.theUpdateIsInstalledRestartThe"), "ok");
+    } catch (error) {
+      const raw = error instanceof Error ? error.message : String(error);
+      if (raw.includes("updateDirNotWritable") && fork.portable_asset) {
+        toast(formatUserError(error, N_("update.downloadOrVerificationFailed")), "info");
+        await openExternal(fork.portable_asset.url, tr("update.downloadUrlCopiedPasteInBrowser"));
+      } else {
+        toast(formatUserError(error, N_("update.downloadOrVerificationFailed")), "info");
+      }
+    } finally {
+      setDownloading(false);
+      setDownloadPct(null);
+    }
+  };
+
   const renderDualSection = (info: DualReleaseInfo, kind: "fork" | "upstream") => {
     const title = kind === "fork" ? tr("update.forkRepoTitle") : tr("update.upstreamRepoTitle");
     if (info.error || !info.latest) {
@@ -221,7 +248,23 @@ export default function AboutView({
               </Button>
             )
           )}
-          {kind === "fork" && info.has_update && platform !== "android" && info.portable_asset && (
+          {kind === "fork" && info.has_update && platform === "windows" && info.portable_asset && (
+            desktopInstalled ? (
+              <Button variant="primary" onClick={() => void api.restartForkDesktop().catch(() => {})}>
+                {tr("update.restartNow")}
+              </Button>
+            ) : downloading ? (
+              <Button variant="secondary" onClick={() => void api.cancelForkDesktopUpdate().catch(() => {})}>
+                {downloadPct != null ? tr("update.downloadingPercent", downloadPct) : tr("update.downloading")}
+                {` · ${tr("tv.cancelDownload")}`}
+              </Button>
+            ) : (
+              <Button variant="primary" onClick={() => void installForkDesktop(info)}>
+                {tr("update.downloadAndInstall")}
+              </Button>
+            )
+          )}
+          {kind === "fork" && info.has_update && platform !== "android" && platform !== "windows" && info.portable_asset && (
             <Button
               variant="primary"
               onClick={() => void openExternal(info.portable_asset!.url, tr("update.downloadUrlCopiedPasteInBrowser"))}

@@ -90,11 +90,10 @@ export function SubtitlePanel({
   const activeId = session.source?.kind === "online" ? session.source.candidate.id : null;
 
   return (
-    <Sheet open={open} onClose={onClose} variant="companion" z={`subtitle-overlay${useSideDrawer ? " is-landscape-drawer" : ""}`} label={tr("subtitle.title")}>
+    <Sheet open={open} onClose={onClose} variant="companion" z={`subtitle-panel-overlay${useSideDrawer ? " is-landscape-drawer" : ""}`} label={tr("subtitle.title")}>
       <DialogHeader title={tr("subtitle.title")} onClose={onClose} />
-      <div className="subtitle-panel">
+      <div className="subtitle-panel" data-sheet-body="">
         <div className="subtitle-panel-section subtitle-track-section">
-          <div className="subtitle-panel-title">{tr("subtitle.title")}</div>
           <Button type="button" className={`subtitle-candidate subtitle-radio-row pressable${!session.enabled || !session.cues.length ? " is-active" : ""}`} aria-pressed={!session.enabled || !session.cues.length} onClick={() => session.setEnabled(false)}>
             <span className="subtitle-radio" aria-hidden="true" />
             <span className="flex-1 min-w-0">{tr("subtitle.clear")}</span>

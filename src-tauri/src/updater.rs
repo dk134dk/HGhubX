@@ -27,6 +27,8 @@ mod android;
 pub(crate) mod desktop;
 mod fallback;
 pub(crate) mod fork;
+#[cfg(target_os = "windows")]
+pub(crate) mod fork_desktop;
 #[cfg(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))]
 mod github;
 

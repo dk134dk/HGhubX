@@ -689,6 +689,10 @@ export const api = {
   downloadForkAndroidUpdate: (expectedTag: string, onProgress: Channel<{ phase: string; percent: number | null }>) =>
     invoke<{ ok: boolean }>("download_fork_android_update", { expectedTag, onProgress }),
   cancelForkAndroidUpdate: () => invoke<void>("cancel_fork_android_update"),
+  downloadForkDesktopUpdate: (expectedTag: string, onProgress: Channel<{ phase: string; percent: number | null }>) =>
+    invoke<{ ok: boolean; restartRequired: boolean }>("download_fork_desktop_update", { expectedTag, onProgress }),
+  cancelForkDesktopUpdate: () => invoke<void>("cancel_fork_desktop_update"),
+  restartForkDesktop: () => invoke<void>("restart_fork_desktop"),
   desktopUpdateCapability: () => invoke<DesktopUpdateCapability | null>("desktop_update_capability"),
   reserveDesktopUpdate: () => invoke<{ attemptId: number }>("reserve_desktop_update"),
   installDesktopUpdate: (expectedTag: string, attemptId: number, onProgress: Channel<DesktopUpdateProgress>) =>
